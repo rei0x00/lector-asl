@@ -2,18 +2,13 @@ import time
 from pathlib import Path
 import cv2
 import mediapipe as mp
-import joblib
+from reconocedor_asl import ReconocedorASL  # CAMBIO: antes era joblib + modelo_mvp.pkl
 
 RUTA_MODELO = Path("models") / "hand_landmarker.task"
 CONEXIONES = [(0,1),(1,2),(2,3),(3,4),(0,5),(5,6),(6,7),(7,8),(5,9),(9,10),(10,11),(11,12),(9,13),(13,14),(14,15),(15,16),(13,17),(17,18),(18,19),(19,20),(0,17)]
 
-def normalizar_landmarks(landmarks):
-    """Debe ser exactamente igual a la del script de captura."""
-    puntos_normalizados = []
-    base_x, base_y, base_z = landmarks[0].x, landmarks[0].y, landmarks[0].z
-    for p in landmarks:
-        puntos_normalizados.extend([p.x - base_x, p.y - base_y, p.z - base_z])
-    return puntos_normalizados
+# CAMBIO: se eliminó normalizar_landmarks(). Ahora la normalización vive dentro
+# de ReconocedorASL y se aplica a los puntos crudos.
 
 def dibujar_mano(frame, landmarks):
     alto, ancho = frame.shape[:2]
@@ -25,12 +20,14 @@ def dibujar_mano(frame, landmarks):
 
 def main():
     print("Cargando modelo de IA...")
-    modelo_ia = joblib.load('modelo_mvp.pkl')
+    # CAMBIO: se carga el ONNX (busca mlp_asl.onnx y mlp_classes.json en esta carpeta)
+    reconocedor = ReconocedorASL()
 
     opciones = mp.tasks.vision.HandLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(RUTA_MODELO)),
         running_mode=mp.tasks.vision.RunningMode.VIDEO, num_hands=1)
 
+    mano = "derecha"   # se cambia con la tecla m
     camara = cv2.VideoCapture(0, cv2.CAP_DSHOW)
     inicio = time.monotonic()
 
@@ -43,23 +40,27 @@ def main():
             resultado = detector.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), int((time.monotonic() - inicio) * 1000))
 
             if resultado.hand_landmarks:
-                dibujar_mano(frame, resultado.hand_landmarks[0])
+                landmarks = resultado.hand_landmarks[0]
+                dibujar_mano(frame, landmarks)
 
-                # 1. Normalizar los puntos en vivo
-                coordenadas = normalizar_landmarks(resultado.hand_landmarks[0])
-                
-                # 2. Predecir
-                letra_predicha = modelo_ia.predict([coordenadas])[0]
-                probabilidades = modelo_ia.predict_proba([coordenadas])[0]
-                confianza = max(probabilidades) * 100
+                # 1. Puntos CRUDOS (x, y, z) de los 21 landmarks, sin normalizar
+                puntos = [(p.x, p.y, p.z) for p in landmarks]
+
+                # 2. Predecir (la clase normaliza por dentro y devuelve confianza de 0 a 1)
+                letra_predicha, confianza = reconocedor.predecir(puntos, mano)
+                confianza *= 100
 
                 # 3. Mostrar
                 color = (0, 255, 0) if confianza > 80 else (0, 0, 255) # Verde si >80%, Rojo si no
-                cv2.putText(frame, f"{letra_predicha} ({confianza:.1f}%)", (20, 50), 
+                cv2.putText(frame, f"{letra_predicha} ({confianza:.1f}%)", (20, 50),
                             cv2.FONT_HERSHEY_SIMPLEX, 1.5, color, 3)
 
+            cv2.putText(frame, f"Mano: {mano} (m para cambiar)", (20, frame.shape[0] - 20),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
             cv2.imshow("Prueba MVP (q para salir)", frame)
-            if cv2.waitKey(1) & 0xFF == ord("q"): break
+            tecla = cv2.waitKey(1) & 0xFF
+            if tecla == ord("q"): break
+            if tecla == ord("m"): mano = "izquierda" if mano == "derecha" else "derecha"
 
     camara.release()
     cv2.destroyAllWindows()
