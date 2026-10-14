@@ -76,7 +76,7 @@ Reconocedor de letras ASL a partir de los 21 puntos de mano de MediaPipe.
 
 **Alcance**
 - El modelo funciona con **mano derecha**.
-- Accuracy medida con mano derecha (con la regla de D): Mau 89.7 %, Fernando 96.7 %, Iker 92.0 %. [Confirma estos números con 5_revaluar.py antes de subirlos.]
+- Accuracy medida con mano derecha (con la regla de D): Mau 89.7 %, Fernando 96.7 %, Iker 92.0 %. 
 - Limitación conocida: la K varía según la persona (distancia pulgar–dedo medio).
 
 **Uso**
@@ -91,4 +91,4 @@ Reconocedor de letras ASL a partir de los 21 puntos de mano de MediaPipe.
 - `extra_random_forest/`: modelo alterno, solo como extra
 - `resultados/`: CSV de evidencia
 
-**Atribución:** modelo nocontextdoruk/asl-landmark-mlp, entrenado con ASL-HG, licencia CC BY-NC 4.0.
+**Atribución:** `modelo nocontextdoruk/asl-landmark-mlp`, entrenado con ASL-HG, licencia CC BY-NC 4.0.
