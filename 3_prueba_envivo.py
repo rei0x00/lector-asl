@@ -3,6 +3,7 @@ from pathlib import Path
 import cv2
 import mediapipe as mp
 from reconocedor_asl import ReconocedorASL  # CAMBIO: antes era joblib + modelo_mvp.pkl
+from filtroEstabilidad import FiltroEstabilidad
 
 RUTA_MODELO = Path("models") / "hand_landmarker.task"
 CONEXIONES = [(0,1),(1,2),(2,3),(3,4),(0,5),(5,6),(6,7),(7,8),(5,9),(9,10),(10,11),(11,12),(9,13),(13,14),(14,15),(15,16),(13,17),(17,18),(18,19),(19,20),(0,17)]
@@ -31,6 +32,9 @@ def main():
     camara = cv2.VideoCapture(0, cv2.CAP_DSHOW)
     inicio = time.monotonic()
 
+    filtro = FiltroEstabilidad(segundos_min=1.0, umbral_confianza=0.8)
+    aceptada_txt = ""
+
     with mp.tasks.vision.HandLandmarker.create_from_options(opciones) as detector:
         while True:
             ok, frame = camara.read()
@@ -48,12 +52,23 @@ def main():
 
                 # 2. Predecir (la clase normaliza por dentro y devuelve confianza de 0 a 1)
                 letra_predicha, confianza = reconocedor.predecir(puntos, mano)
-                confianza *= 100
+                aceptada = filtro.actualizar(letra_predicha, confianza)  # aquí confianza es 0-1
+                barra = int(200 * filtro.progreso())
+                cv2.rectangle(frame, (20, 120), (220, 140), (255, 255, 255), 2)
+                cv2.rectangle(frame, (20, 120), (20 + barra, 140), (0, 255, 0), -1)
+                if aceptada:
+                    aceptada_txt += aceptada
+                    print("ACEPTADA:", aceptada)
+                confianza *= 100  # solo para mostrar en pantalla
+                
 
                 # 3. Mostrar
                 color = (0, 255, 0) if confianza > 80 else (0, 0, 255) # Verde si >80%, Rojo si no
                 cv2.putText(frame, f"{letra_predicha} ({confianza:.1f}%)", (20, 50),
                             cv2.FONT_HERSHEY_SIMPLEX, 1.5, color, 3)
+                cv2.putText(frame, aceptada_txt[-15:], (20, 100), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 0), 2)
+            else:
+                 filtro.actualizar(None)
 
             cv2.putText(frame, f"Mano: {mano} (m para cambiar)", (20, frame.shape[0] - 20),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
