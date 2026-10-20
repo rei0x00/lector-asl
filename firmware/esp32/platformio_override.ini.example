@@ -1,0 +1,15 @@
+; Plantilla de credenciales locales para PlatformIO.
+; Copiala a platformio_override.ini (ignorado por git) o exporta estas
+; variables de entorno antes de compilar:
+;
+;   export WIFI_SSID="mi-red"
+;   export WIFI_PASS="mi-clave"
+;   export ORQUESTADOR_HOST="192.168.1.50"
+;
+; platformio_override.ini se carga automaticamente y no se versiona.
+
+[env:esp32-s3-devkitc-1]
+build_flags =
+    -DWIFI_SSID=\"mi-red\"
+    -DWIFI_PASS=\"mi-clave\"
+    -DORQUESTADOR_HOST=\"192.168.1.50\"
