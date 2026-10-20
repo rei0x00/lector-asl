@@ -28,6 +28,11 @@ build/
 Arduino/Build/
 *.hex
 
+.pio/
+.pioenvs/
+.piolibdeps/
+platformio_override.ini
+
 node_modules/
 .npm/
 package-lock.json
