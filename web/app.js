@@ -1,4 +1,4 @@
-// Aplicación web v0.2 (P2): captura de video, extracción de los 21 puntos clave
+// Aplicación web v0.3 (P2): captura de video, extracción de los 21 puntos clave
 // en el navegador con MediaPipe HandLandmarker y envío al orquestador.
 // Cubre RF01, RF02 y RF03; la vista de estado es la base de RF09 (P1).
 // Ninguna imagen sale del navegador: solo se envían coordenadas (RF02).
@@ -32,6 +32,9 @@ const CONFIG = {
   intervaloEstadoMs: 1000,
   limiteEnvioMs: 1000,
   intervaloPanelMs: 250,
+  // Fotogramas seguidos sin mano antes de avisar «sin mano» al orquestador.
+  // Igual que n_sin_mano del filtro de P1: un parpadeo de MediaPipe no cuenta.
+  fotogramasSinMano: 5,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -48,6 +51,7 @@ let ultimoTiempoVideo = -1;
 let envioEnCurso = false;
 let sinManoPendiente = null; // mensaje de «sin mano» que espera turno para enviarse
 let habiaMano = false;
+let fotogramasSinManoSeguidos = 0;
 let fotogramasDescartados = 0;
 let ultimoRttMs = null;
 let ultimaActualizacionPanel = 0;
@@ -139,7 +143,8 @@ function procesarResultado(resultado) {
   if (!mano) {
     $("mano").textContent = "sin mano";
     $("manoMediaPipe").textContent = "–";
-    if (habiaMano) {
+    fotogramasSinManoSeguidos += 1;
+    if (habiaMano && fotogramasSinManoSeguidos >= CONFIG.fotogramasSinMano) {
       habiaMano = false;
       enviarSinMano(construirSinMano(Date.now()));
     }
@@ -147,6 +152,7 @@ function procesarResultado(resultado) {
   }
 
   habiaMano = true;
+  fotogramasSinManoSeguidos = 0;
   const enviada = corregirMano(mano.manoMediaPipe, CONFIG.invertirEtiquetaMano);
   $("mano").textContent = enviada ?? "–";
   $("manoMediaPipe").textContent = mano.manoMediaPipe ?? "–";
