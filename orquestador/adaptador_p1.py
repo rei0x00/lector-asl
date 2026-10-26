@@ -3,15 +3,12 @@
 Activación:
     RECONOCEDOR=adaptador_p1 python app.py
 
-Dónde van los archivos de P1 (el repositorio solo tiene web/, orquestador/,
-firmware/ y docs/, así que viven dentro del orquestador):
+Dónde busca los archivos de P1 (reconocedor_asl.py, filtroEstabilidad.py,
+mlp_asl.onnx, mlp_classes.json), en este orden:
 
-    orquestador/vision/reconocedor_asl.py
-    orquestador/vision/filtroEstabilidad.py
-    orquestador/vision/models/mlp_asl.onnx
-    orquestador/vision/models/mlp_classes.json
-
-Otra carpeta se puede indicar con la variable de entorno CARPETA_VISION.
+    1. la carpeta indicada en la variable de entorno CARPETA_VISION;
+    2. models/ en la raíz del repositorio (donde P1 los subió a develop);
+    3. orquestador/vision/.
 
 Diferencias que resuelve este adaptador (según el README de P1):
   1. Mano: el contrato usa "Left"/"Right"; ReconocedorASL espera
@@ -33,7 +30,21 @@ from pathlib import Path
 
 from estabilidad_provisional import ResultadoFiltro
 
-CARPETA_VISION = Path(os.environ.get("CARPETA_VISION", Path(__file__).resolve().parent / "vision"))
+_AQUI = Path(__file__).resolve().parent
+
+
+def _carpeta_vision() -> Path:
+    candidatas = [_AQUI.parent / "models", _AQUI / "vision"]
+    if os.environ.get("CARPETA_VISION"):
+        candidatas.insert(0, Path(os.environ["CARPETA_VISION"]))
+    for carpeta in candidatas:
+        if (carpeta / "reconocedor_asl.py").is_file():
+            return carpeta.resolve()
+    lista = ", ".join(str(c) for c in candidatas)
+    raise FileNotFoundError(f"No se encontró reconocedor_asl.py de P1. Se buscó en: {lista}")
+
+
+CARPETA_VISION = _carpeta_vision()
 if str(CARPETA_VISION) not in sys.path:
     sys.path.insert(0, str(CARPETA_VISION))
 
@@ -79,8 +90,6 @@ class FiltroEstabilidad:
 
     def __init__(self) -> None:
         self._filtro = _FiltroP1(segundos_min=SEGUNDOS_MIN, umbral_confianza=UMBRAL_CONFIANZA)
-        # La web manda UN solo aviso de «sin mano», pero el filtro de P1 pide
-        # n_sin_mano fotogramas seguidos sin mano para poder repetir letra.
         self._n_sin_mano = int(getattr(self._filtro, "n_sin_mano", 5))
         self._mostrada: str | None = None
         self._ultimo_ahora: float | None = None
@@ -102,6 +111,13 @@ class FiltroEstabilidad:
         return ResultadoFiltro(self._mostrada, self._mostrada is not None, bool(aceptada))
 
     def reiniciar(self) -> None:
+        """La mano salió de cuadro. La web solo avisa tras varios fotogramas
+        seguidos sin mano (igual que n_sin_mano de P1), así que aquí se reinicia
+        de una vez y se permite repetir la letra (doble L)."""
+        if hasattr(self._filtro, "reiniciar"):
+            self._filtro.reiniciar()
+            self._mostrada = None
+            return
         for _ in range(self._n_sin_mano):
             if self._ultimo_ahora is None:
                 self._filtro.actualizar(None)

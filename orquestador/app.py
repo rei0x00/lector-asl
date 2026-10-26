@@ -1,4 +1,4 @@
-"""Orquestador v0.3 (P2): servidor base receptor en el puerto 8000.
+"""Orquestador v1.0 (P2): servidor en el puerto 8000 con la librería de P1 integrada.
 
 Rutas:
     POST /api/landmarks  recibe los 21 puntos, invoca la librería de P1,
@@ -48,13 +48,29 @@ def ahora_ms() -> int:
 
 
 def cargar_modulo_reconocimiento():
-    """Importa el módulo indicado en RECONOCEDOR (por defecto, el stub).
+    """Elige la librería de reconocimiento.
+
+    - Si existe la variable RECONOCEDOR, se usa ese módulo tal cual.
+    - Si no, se intenta el módulo de P1 (adaptador_p1, que lo busca en models/).
+    - Si el módulo de P1 no está o faltan numpy/onnxruntime, se usa el stub y se
+      avisa en la consola, para que la web y las pruebas sigan funcionando.
 
     El módulo debe exponer `reconocer(puntos, mano)` y puede exponer una clase
     `FiltroEstabilidad`; si no la trae, se usa el filtro provisional.
     """
-    nombre = os.environ.get("RECONOCEDOR", "reconocimiento_stub")
-    modulo = importlib.import_module(nombre)
+    nombre = os.environ.get("RECONOCEDOR")
+    if nombre:
+        modulo = importlib.import_module(nombre)
+    else:
+        try:
+            modulo = importlib.import_module("adaptador_p1")
+            nombre = "adaptador_p1 (módulo de visión de P1)"
+        except (ImportError, FileNotFoundError) as error:
+            registro.warning(
+                "No se pudo cargar el módulo de P1 (%s). Se usa el stub: no se reconocerán letras.", error
+            )
+            modulo = importlib.import_module("reconocimiento_stub")
+            nombre = "reconocimiento_stub"
     registro.info("Librería de reconocimiento: %s", nombre)
     return modulo
 

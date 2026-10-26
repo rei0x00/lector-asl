@@ -1,7 +1,7 @@
 # Web y orquestador (P2) · Lector de dactilología ASL
 
-Web v0.2 (captura, MediaPipe, envío y grabación de puntos) y orquestador v0.3
-(servidor base receptor). Los comandos se ejecutan desde la raíz del repositorio salvo que se indique otra carpeta.
+Web v0.3 (captura, MediaPipe, envío y grabación de puntos) y orquestador v1.0
+(servidor en el puerto 8000 con el módulo de visión de P1 integrado). Los comandos se ejecutan desde la raíz del repositorio salvo que se indique otra carpeta.
 
 ## Requisitos
 
@@ -20,12 +20,17 @@ python app.py
 
 Abrir **http://localhost:8000** y pulsar «Iniciar cámara».
 
+Al arrancar, la consola dice qué librería se usa:
+- `Librería de reconocimiento: adaptador_p1 (módulo de visión de P1)`: reconoce letras.
+- `No se pudo cargar el módulo de P1 (...)`: falta `models/` o falta instalar
+  `numpy`/`onnxruntime`. La web funciona, pero la letra se queda en «–».
+
 ## Pruebas
 
 ```bash
-cd orquestador && python -m unittest discover -s tests -v   # 21 pruebas
+cd orquestador && python -m unittest -v                     # 25 pruebas (4 usan el modelo real de P1)
 cd web && node --test pruebas.mjs                            # 7 pruebas
-python orquestador/herramientas/enviar_puntos_prueba.py      # PR-02 sin cámara (servidor encendido)
+python orquestador/enviar_puntos_prueba.py      # PR-02 sin cámara (servidor encendido)
 ```
 
 ## Grabar puntos para medir precisión (P1)
@@ -52,29 +57,34 @@ with open("puntos_B_....jsonl") as f:
 
 ## Integración
 
-- **P1:** su módulo expone `reconocer(puntos, mano) -> (letra, confianza)` y,
-  opcionalmente, una clase `FiltroEstabilidad` (ver `estabilidad_provisional.py`).
-  Se activa con `RECONOCEDOR=nombre_modulo python app.py`.
-- **P4:** su servidor WebSocket implementa `conectado()` y `enviar_letra()`
-  (ver `enlace_esp32.py`) y se pasa a `crear_app(enlace=...)`.
+### Módulo de visión de P1 (activo por defecto)
 
-## Activar el módulo de visión de P1
+No hay que configurar nada: `adaptador_p1.py` busca los archivos de P1 en `models/`
+(raíz del repositorio), luego en `orquestador/vision/`, o en la carpeta que indique la
+variable `CARPETA_VISION`. Para forzar otra librería: `RECONOCEDOR=nombre_modulo`.
 
-1. Copiar sus archivos a `orquestador/vision/` (`reconocedor_asl.py`, `filtroEstabilidad.py`,
-   `models/mlp_asl.onnx`, `models/mlp_classes.json`).
-2. Instalar también sus dependencias: `pip install -r orquestador/vision/requirements.txt`
-   (`onnxruntime`, `numpy`).
-3. Ejecutar: `RECONOCEDOR=adaptador_p1 python app.py`
-   (Windows PowerShell: `$env:RECONOCEDOR="adaptador_p1"; python app.py`).
+El adaptador:
+- traduce la mano del contrato (`Right`/`Left`) a la de P1 (`derecha`/`izquierda`);
+  cualquier otro valor da error en vez de tratarse como derecha en silencio;
+- pasa rutas absolutas a `mlp_asl.onnx` y `mlp_classes.json`;
+- usa el filtro de estabilidad de P1 (1.0 s y 5 fotogramas, umbral 0.8) con el `ts`
+  del mensaje como `ahora`;
+- al recibir «sin mano» llama a `reiniciar()` del filtro de P1. La web solo lo manda
+  tras 5 fotogramas seguidos sin mano (igual que `n_sin_mano` de P1).
 
-`adaptador_p1.py` traduce la mano (`Right`→`derecha`), pasa rutas absolutas al modelo,
-usa el `ts` del mensaje como `ahora` del filtro y convierte el aviso de «sin mano»
-en las llamadas `actualizar(None)` que pide el filtro de P1.
+`test_integracion_p1.py` reproduce los CSV reales de `models/resultados/` por HTTP:
+el adaptador da exactamente lo mismo que llamar a P1 directo, una letra sostenida
+llega una sola vez al ESP32 y la doble letra funciona.
+
+### Servidor WebSocket de P4
+
+Su servidor implementa `conectado()` y `enviar_letra()` (ver `enlace_esp32.py`) y se
+pasa a `crear_app(enlace=...)`.
 
 ## Propuesta de contrato v1.1 (pendiente de aprobar con P4)
 
 - Mensaje de «sin mano» por la misma ruta: `POST /api/landmarks` con
-  `{"ts": <ms>, "handedness": null, "points": []}`. La web lo manda una vez cuando
-  la mano sale de cuadro; el orquestador reinicia el filtro.
+  `{"ts": <ms>, "handedness": null, "points": []}`. La web lo manda una vez, tras
+  5 fotogramas seguidos sin mano; el orquestador reinicia el filtro.
 - Errores: 400 si el cuerpo no es JSON; 422 con `{"error": "..."}` si no cumple el contrato.
 - `handedness` es la mano real del usuario (la web corrige la etiqueta de MediaPipe).
