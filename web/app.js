@@ -1,0 +1,324 @@
+// Aplicación web v0.2 (P2): captura de video, extracción de los 21 puntos clave
+// en el navegador con MediaPipe HandLandmarker y envío al orquestador.
+// Cubre RF01, RF02 y RF03; la vista de estado es la base de RF09 (P1).
+// Ninguna imagen sale del navegador: solo se envían coordenadas (RF02).
+
+import {
+  DrawingUtils,
+  FilesetResolver,
+  HandLandmarker,
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+import {
+  aJsonLines,
+  construirSinMano,
+  construirSolicitud,
+  corregirMano,
+  extraerMano,
+  MedidorTasa,
+} from "./contrato.js";
+
+const CONFIG = {
+  wasm: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm",
+  modelo:
+    "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+  versionMediaPipe: "tasks-vision 0.10.14",
+  ancho: 640,
+  alto: 480,
+  // El video se pasa a MediaPipe sin espejar, así que su etiqueta sale invertida
+  // (ver corregirMano). Confirmar con la prueba cruzada R12.
+  invertirEtiquetaMano: true,
+  urlPuntos: "/api/landmarks",
+  urlEstado: "/api/status",
+  intervaloEstadoMs: 1000,
+  limiteEnvioMs: 1000,
+  intervaloPanelMs: 250,
+};
+
+const $ = (id) => document.getElementById(id);
+const video = $("video");
+const capa = $("capa");
+const contexto = capa.getContext("2d");
+const dibujo = new DrawingUtils(contexto);
+
+const tasaDeteccion = new MedidorTasa();
+const tasaEnvio = new MedidorTasa();
+
+let detector = null;
+let ultimoTiempoVideo = -1;
+let envioEnCurso = false;
+let sinManoPendiente = null; // mensaje de «sin mano» que espera turno para enviarse
+let habiaMano = false;
+let fotogramasDescartados = 0;
+let ultimoRttMs = null;
+let ultimaActualizacionPanel = 0;
+
+let grabando = false;
+let registros = [];
+
+// ---------- Inicio ----------
+
+$("btnIniciar").addEventListener("click", iniciar);
+$("btnGrabar").addEventListener("click", alternarGrabacion);
+$("chkEspejo").addEventListener("change", (e) => {
+  $("lienzo").classList.toggle("espejo", e.target.checked);
+});
+$("lienzo").classList.toggle("espejo", $("chkEspejo").checked);
+
+if (!window.isSecureContext) {
+  mostrarMensaje(
+    "Abre la página desde http://localhost:8000: el navegador solo permite la cámara en localhost o HTTPS.",
+    true,
+  );
+}
+
+async function iniciar() {
+  $("btnIniciar").disabled = true;
+  try {
+    mostrarMensaje("Cargando el modelo de MediaPipe…");
+    detector = await crearDetector();
+    mostrarMensaje("Solicitando acceso a la cámara…");
+    await iniciarCamara();
+    mostrarMensaje("");
+    $("sinVideo").hidden = true;
+    $("btnGrabar").disabled = false;
+    consultarEstado();
+    setInterval(consultarEstado, CONFIG.intervaloEstadoMs);
+    requestAnimationFrame(bucle);
+  } catch (error) {
+    console.error(error);
+    mostrarMensaje(textoDeError(error), true);
+    $("btnIniciar").disabled = false;
+  }
+}
+
+async function crearDetector() {
+  const vision = await FilesetResolver.forVisionTasks(CONFIG.wasm);
+  const opciones = (delegado) => ({
+    baseOptions: { modelAssetPath: CONFIG.modelo, delegate: delegado },
+    runningMode: "VIDEO",
+    numHands: 1,
+    minHandDetectionConfidence: 0.5,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5,
+  });
+  try {
+    return await HandLandmarker.createFromOptions(vision, opciones("GPU"));
+  } catch (error) {
+    console.warn("GPU no disponible, se usa CPU:", error);
+    return await HandLandmarker.createFromOptions(vision, opciones("CPU"));
+  }
+}
+
+async function iniciarCamara() {
+  const flujo = await navigator.mediaDevices.getUserMedia({
+    video: { width: { ideal: CONFIG.ancho }, height: { ideal: CONFIG.alto }, facingMode: "user" },
+    audio: false,
+  });
+  video.srcObject = flujo;
+  await video.play();
+  capa.width = video.videoWidth;
+  capa.height = video.videoHeight;
+}
+
+// ---------- Bucle por fotograma ----------
+
+function bucle() {
+  if (video.currentTime !== ultimoTiempoVideo) {
+    ultimoTiempoVideo = video.currentTime;
+    const resultado = detector.detectForVideo(video, performance.now());
+    tasaDeteccion.registrar();
+    dibujar(resultado);
+    procesarResultado(resultado);
+  }
+  actualizarRendimiento();
+  requestAnimationFrame(bucle);
+}
+
+function procesarResultado(resultado) {
+  const mano = extraerMano(resultado);
+  if (!mano) {
+    $("mano").textContent = "sin mano";
+    $("manoMediaPipe").textContent = "–";
+    if (habiaMano) {
+      habiaMano = false;
+      enviarSinMano(construirSinMano(Date.now()));
+    }
+    return;
+  }
+
+  habiaMano = true;
+  const enviada = corregirMano(mano.manoMediaPipe, CONFIG.invertirEtiquetaMano);
+  $("mano").textContent = enviada ?? "–";
+  $("manoMediaPipe").textContent = mano.manoMediaPipe ?? "–";
+
+  const solicitud = construirSolicitud(mano.puntos, enviada, Date.now());
+  if (!solicitud) return;
+  if (grabando) grabar(solicitud, mano);
+  enviarPuntos(solicitud);
+}
+
+function dibujar(resultado) {
+  contexto.clearRect(0, 0, capa.width, capa.height);
+  for (const puntos of resultado.landmarks ?? []) {
+    dibujo.drawConnectors(puntos, HandLandmarker.HAND_CONNECTIONS, { color: "#22c55e", lineWidth: 3 });
+    dibujo.drawLandmarks(puntos, { color: "#f97316", lineWidth: 1, radius: 3 });
+  }
+}
+
+// ---------- Comunicación con el orquestador ----------
+
+// Solo hay una solicitud en vuelo a la vez: si el orquestador va lento, se
+// omite el fotograma en lugar de acumular solicitudes (evita latencia creciente).
+async function enviarPuntos(solicitud) {
+  if (envioEnCurso) {
+    fotogramasDescartados += 1;
+    return;
+  }
+  await enviar(solicitud);
+}
+
+// El aviso de «sin mano» nunca se descarta: si hay un envío en curso, espera turno.
+function enviarSinMano(mensaje) {
+  if (!mensaje) return;
+  if (envioEnCurso) {
+    sinManoPendiente = mensaje;
+    return;
+  }
+  enviar(mensaje);
+}
+
+async function enviar(cuerpo) {
+  envioEnCurso = true;
+  const inicio = performance.now();
+  try {
+    const respuesta = await fetch(CONFIG.urlPuntos, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cuerpo),
+      signal: AbortSignal.timeout(CONFIG.limiteEnvioMs),
+    });
+    ultimoRttMs = performance.now() - inicio;
+    tasaEnvio.registrar();
+    if (!respuesta.ok) {
+      const detalle = await respuesta.json().catch(() => ({}));
+      console.warn("El orquestador rechazó el mensaje:", respuesta.status, detalle);
+      return;
+    }
+    mostrarRespuesta(await respuesta.json());
+    marcarInsignia("orquestador", true);
+  } catch (error) {
+    marcarInsignia("orquestador", false);
+  } finally {
+    envioEnCurso = false;
+    if (sinManoPendiente) {
+      const pendiente = sinManoPendiente;
+      sinManoPendiente = null;
+      enviar(pendiente);
+    }
+  }
+}
+
+async function consultarEstado() {
+  try {
+    const respuesta = await fetch(CONFIG.urlEstado, { signal: AbortSignal.timeout(CONFIG.limiteEnvioMs) });
+    if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+    const estado = await respuesta.json();
+    marcarInsignia("orquestador", true);
+    marcarInsignia("esp32", estado.esp32 === "connected");
+    $("ultimaLetra").textContent = estado.lastLetter ?? "–";
+  } catch (error) {
+    marcarInsignia("orquestador", false);
+    marcarInsignia("esp32", null);
+  }
+}
+
+// ---------- Grabación de puntos (para que P1 mida precisión) ----------
+
+// Se graban TODOS los fotogramas con mano, incluidos los que no alcanzan a
+// enviarse, con los mismos puntos que recibiría el orquestador.
+function grabar(solicitud, mano) {
+  registros.push({
+    ...solicitud,
+    label: $("txtEtiqueta").value.trim().toUpperCase() || null,
+    mediapipeHandedness: mano.manoMediaPipe,
+    handednessScore: mano.puntaje,
+    mirroredInput: false,
+    source: CONFIG.versionMediaPipe,
+  });
+  $("grabados").textContent = `${registros.length} fotogramas`;
+}
+
+function alternarGrabacion() {
+  const boton = $("btnGrabar");
+  if (!grabando) {
+    registros = [];
+    grabando = true;
+    boton.textContent = "Detener y descargar";
+    boton.classList.add("grabando");
+    $("grabados").textContent = "0 fotogramas";
+    return;
+  }
+  grabando = false;
+  boton.textContent = "Grabar";
+  boton.classList.remove("grabando");
+  if (registros.length > 0) descargar(registros);
+}
+
+function descargar(datos) {
+  const etiqueta = datos[0].label ?? "sin-etiqueta";
+  const fecha = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const archivo = new Blob([aJsonLines(datos)], { type: "application/x-ndjson" });
+  const enlace = document.createElement("a");
+  enlace.href = URL.createObjectURL(archivo);
+  enlace.download = `puntos_${etiqueta}_${fecha}.jsonl`;
+  enlace.click();
+  setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+}
+
+// ---------- Interfaz ----------
+
+function mostrarRespuesta(datos) {
+  const letra = $("letra");
+  letra.textContent = datos.letter ?? "–";
+  letra.classList.toggle("inactiva", datos.letter == null);
+  $("confianza").textContent =
+    typeof datos.confidence === "number" ? `${Math.round(datos.confidence * 100)} %` : "–";
+  $("estable").textContent = datos.stable ? "sí" : "no";
+  marcarInsignia("esp32", datos.esp32 === "connected");
+}
+
+function actualizarRendimiento() {
+  const ahora = performance.now();
+  if (ahora - ultimaActualizacionPanel < CONFIG.intervaloPanelMs) return;
+  ultimaActualizacionPanel = ahora;
+  $("fps").textContent = tasaDeteccion.tasa(ahora).toFixed(0);
+  $("envios").textContent = tasaEnvio.tasa(ahora).toFixed(0);
+  $("rtt").textContent = ultimoRttMs == null ? "–" : `${ultimoRttMs.toFixed(0)} ms`;
+  $("descartados").textContent = String(fotogramasDescartados);
+}
+
+function marcarInsignia(id, conectado) {
+  const insignia = $(id);
+  insignia.classList.toggle("conectado", conectado === true);
+  insignia.classList.toggle("desconectado", conectado === false);
+  insignia.textContent = conectado == null ? "desconocido" : conectado ? "conectado" : "desconectado";
+}
+
+function mostrarMensaje(texto, esError = false) {
+  const mensaje = $("mensaje");
+  mensaje.textContent = texto;
+  mensaje.classList.toggle("error", esError);
+}
+
+function textoDeError(error) {
+  switch (error?.name) {
+    case "NotAllowedError":
+      return "Se negó el permiso para usar la cámara. Actívalo en el navegador e inténtalo de nuevo.";
+    case "NotFoundError":
+      return "No se encontró ninguna cámara conectada.";
+    case "NotReadableError":
+      return "La cámara está en uso por otra aplicación.";
+    default:
+      return `No se pudo iniciar: ${error?.message ?? error}`;
+  }
+}
