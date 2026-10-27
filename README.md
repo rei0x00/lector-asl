@@ -76,7 +76,7 @@ Reconocedor de letras ASL a partir de los 21 puntos de mano de MediaPipe.
 
 **Alcance**
 - El modelo funciona con **mano derecha**.
-- Accuracy medida con mano derecha (con la regla de D): Mau 89.7 %, Fernando 96.7 %, Iker 92.0 %. 
+- Accuracy medida con mano derecha (con la regla de D): Mau 98.0 %, Fernando 96.7 %, Iker 92.0 %. 
 - Limitación conocida: la K varía según la persona (distancia pulgar–dedo medio).
 
 **Uso**
