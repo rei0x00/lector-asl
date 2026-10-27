@@ -1,6 +1,6 @@
 # Web y orquestador (P2) · Lector de dactilología ASL
 
-Web v0.3 (captura, MediaPipe, envío y grabación de puntos) y orquestador v1.0
+Web v0.4 (captura, MediaPipe, envío y grabación de puntos) y orquestador v1.0
 (servidor en el puerto 8000 con el módulo de visión de P1 integrado). Los comandos se ejecutan desde la raíz del repositorio salvo que se indique otra carpeta.
 
 ## Requisitos
@@ -24,11 +24,12 @@ Al arrancar, la consola dice qué librería se usa:
 - `Librería de reconocimiento: adaptador_p1 (módulo de visión de P1)`: reconoce letras.
 - `No se pudo cargar el módulo de P1 (...)`: falta `models/` o falta instalar
   `numpy`/`onnxruntime`. La web funciona, pero la letra se queda en «–».
+  También se ve en http://localhost:8000/api/status (campo `recognizer`).
 
 ## Pruebas
 
 ```bash
-cd orquestador && python -m unittest -v                     # 25 pruebas (4 usan el modelo real de P1)
+cd orquestador && python -m unittest -v                     # 30 pruebas (9 usan el modelo real de P1)
 cd web && node --test pruebas.mjs                            # 7 pruebas
 python orquestador/enviar_puntos_prueba.py      # PR-02 sin cámara (servidor encendido)
 ```
@@ -87,4 +88,7 @@ pasa a `crear_app(enlace=...)`.
   `{"ts": <ms>, "handedness": null, "points": []}`. La web lo manda una vez, tras
   5 fotogramas seguidos sin mano; el orquestador reinicia el filtro.
 - Errores: 400 si el cuerpo no es JSON; 422 con `{"error": "..."}` si no cumple el contrato.
-- `handedness` es la mano real del usuario (la web corrige la etiqueta de MediaPipe).
+- `handedness` es la mano real del usuario. Prueba R12 (P1, 2026-10-26): con el video
+  sin espejar, MediaPipe JS ya la da correcta, así que la web no la invierte.
+- `GET /api/status` agrega `recognizer`: la librería activa (`adaptador_p1` o
+  `reconocimiento_stub`), para notar si el módulo de P1 no se cargó.

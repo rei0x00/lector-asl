@@ -75,6 +75,13 @@ def respuesta_puntos(letra: str | None, confianza: float, estable: bool, esp32_c
     }
 
 
-def respuesta_estado(esp32_conectado: bool, ultima_letra: str | None, ts: int) -> dict:
-    """Respuesta de GET /api/status."""
-    return {"esp32": _estado_esp32(esp32_conectado), "lastLetter": ultima_letra, "ts": ts}
+def respuesta_estado(esp32_conectado: bool, ultima_letra: str | None, ts: int, libreria: str | None = None) -> dict:
+    """Respuesta de GET /api/status.
+
+    `recognizer` es un campo adicional (propuesta v1.1): dice qué librería de
+    reconocimiento está activa, para notar si se cargó el stub por error.
+    """
+    respuesta = {"esp32": _estado_esp32(esp32_conectado), "lastLetter": ultima_letra, "ts": ts}
+    if libreria is not None:
+        respuesta["recognizer"] = libreria
+    return respuesta

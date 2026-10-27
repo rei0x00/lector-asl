@@ -92,6 +92,10 @@ class FiltroEstabilidad:
         self._filtro = _FiltroP1(segundos_min=SEGUNDOS_MIN, umbral_confianza=UMBRAL_CONFIANZA)
         self._n_sin_mano = int(getattr(self._filtro, "n_sin_mano", 5))
         self._mostrada: str | None = None
+        # Fotogramas distintos seguidos que se toleran antes de dejar de mostrar la
+        # letra (el mismo margen que el filtro de P1 perdona como parpadeo).
+        self._tolerancia = int(getattr(self._filtro, "tolerancia", 3))
+        self._distintos = 0
         self._ultimo_ahora: float | None = None
 
     def actualizar(self, letra, confianza, ts) -> ResultadoFiltro:
@@ -104,8 +108,16 @@ class FiltroEstabilidad:
 
         if aceptada:
             self._mostrada = aceptada
-        elif letra != self._mostrada:
-            self._mostrada = None  # la seña cambió: deja de mostrarse la letra anterior
+            self._distintos = 0
+        elif letra == self._mostrada:
+            self._distintos = 0
+        elif self._mostrada is not None:
+            # Un parpadeo (B×40, C, B×40) no debe borrar la B: el filtro de P1 no la
+            # volvería a aceptar porque bloquea repetir la última letra.
+            self._distintos += 1
+            if self._distintos > self._tolerancia:
+                self._mostrada = None
+                self._distintos = 0
 
         # `nueva` es True solo cuando el filtro de P1 acepta: así llega una vez al ESP32.
         return ResultadoFiltro(self._mostrada, self._mostrada is not None, bool(aceptada))
@@ -117,6 +129,7 @@ class FiltroEstabilidad:
         if hasattr(self._filtro, "reiniciar"):
             self._filtro.reiniciar()
             self._mostrada = None
+            self._distintos = 0
             return
         for _ in range(self._n_sin_mano):
             if self._ultimo_ahora is None:

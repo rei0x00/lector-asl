@@ -64,7 +64,7 @@ def cargar_modulo_reconocimiento():
     else:
         try:
             modulo = importlib.import_module("adaptador_p1")
-            nombre = "adaptador_p1 (módulo de visión de P1)"
+            nombre = "adaptador_p1"
         except (ImportError, FileNotFoundError) as error:
             registro.warning(
                 "No se pudo cargar el módulo de P1 (%s). Se usa el stub: no se reconocerán letras.", error
@@ -72,11 +72,14 @@ def cargar_modulo_reconocimiento():
             modulo = importlib.import_module("reconocimiento_stub")
             nombre = "reconocimiento_stub"
     registro.info("Librería de reconocimiento: %s", nombre)
-    return modulo
+    return modulo, nombre
 
 
 class Orquestador:
-    def __init__(self, reconocer: Reconocedor, filtro: FiltroEstabilidad, enlace: Enlace) -> None:
+    def __init__(
+        self, reconocer: Reconocedor, filtro: FiltroEstabilidad, enlace: Enlace, libreria: str = "personalizada"
+    ) -> None:
+        self.libreria = libreria
         self._reconocer = reconocer
         self._filtro = filtro
         self._enlace = enlace
@@ -114,7 +117,7 @@ class Orquestador:
         return respuesta_puntos(resultado.letra, confianza, resultado.estable, self._enlace.conectado())
 
     def estado(self) -> dict:
-        return respuesta_estado(self._enlace.conectado(), self.ultima_letra, ahora_ms())
+        return respuesta_estado(self._enlace.conectado(), self.ultima_letra, ahora_ms(), self.libreria)
 
 
 def crear_app(
@@ -123,13 +126,14 @@ def crear_app(
     enlace: Enlace | None = None,
     carpeta_web: Path = CARPETA_WEB,
 ) -> Starlette:
+    libreria = "personalizada"
     if reconocer is None:
-        modulo = cargar_modulo_reconocimiento()
+        modulo, libreria = cargar_modulo_reconocimiento()
         reconocer = modulo.reconocer
         if filtro is None and hasattr(modulo, "FiltroEstabilidad"):
             filtro = modulo.FiltroEstabilidad()
             registro.info("Se usa el filtro de estabilidad de la librería")
-    orquestador = Orquestador(reconocer, filtro or FiltroEstabilidad(), enlace or EnlaceNulo())
+    orquestador = Orquestador(reconocer, filtro or FiltroEstabilidad(), enlace or EnlaceNulo(), libreria)
 
     async def recibir_puntos(request: Request) -> JSONResponse:
         try:

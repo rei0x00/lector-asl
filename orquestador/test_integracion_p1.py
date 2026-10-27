@@ -106,6 +106,39 @@ class PruebasIntegracionModuloReal(unittest.TestCase):
             post_json(app, a_mensaje(puntos, 11_700 + 33 * i))
         self.assertEqual(enlace.enviadas, [letra, letra])
 
+    def test_un_parpadeo_no_borra_la_letra_mostrada(self):
+        # Caso de la revisión de P1: B×40, C, B×40 → la B se sigue mostrando.
+        filtro = self.adaptador.FiltroEstabilidad()
+        secuencia = ["B"] * 40 + ["C"] + ["B"] * 40
+        resultados = [filtro.actualizar(l, 0.95, 1000 + 33 * i) for i, l in enumerate(secuencia)]
+        self.assertTrue(all(r.letra == "B" for r in resultados[35:]))
+        self.assertEqual(sum(r.nueva for r in resultados), 1)
+
+    def test_cambio_sostenido_si_borra_la_letra_mostrada(self):
+        filtro = self.adaptador.FiltroEstabilidad()
+        secuencia = ["B"] * 40 + ["C"] * 5
+        resultados = [filtro.actualizar(l, 0.95, 1000 + 33 * i) for i, l in enumerate(secuencia)]
+        self.assertEqual(resultados[39].letra, "B")
+        self.assertIsNone(resultados[-1].letra)
+
+    def test_mano_contraria_no_acepta_letras(self):
+        # R12: si la web mandara la mano invertida, el reconocedor voltea x y falla.
+        from test_orquestador import EnlaceFalso, post_json
+
+        letra, puntos = next((l, p) for l, p in leer_muestras(self.csvs[0]) if self._bien_reconocida(l, p))
+        enlace = EnlaceFalso()
+        app = self.crear_app(enlace)
+        for i in range(45):
+            post_json(app, a_mensaje(puntos, 10_000 + 33 * i, mano="Left"))
+        self.assertNotIn(letra, enlace.enviadas)
+
+    def test_status_dice_que_usa_el_modulo_de_p1(self):
+        from test_orquestador import llamar
+        import json
+
+        _, cuerpo = llamar(self.crear_app(), "GET", "/api/status")
+        self.assertEqual(json.loads(cuerpo)["recognizer"], "adaptador_p1")
+
     def test_cambio_de_letra_por_http(self):
         from test_orquestador import EnlaceFalso, post_json
 

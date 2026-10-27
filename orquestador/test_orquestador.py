@@ -12,9 +12,10 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from app import crear_app  # noqa: E402
 from estabilidad_provisional import FiltroEstabilidad  # noqa: E402
@@ -55,7 +56,9 @@ def llamar(app, metodo: str, ruta: str, cuerpo: bytes = b"") -> tuple[int, bytes
             if not enviado:
                 enviado = True
                 return {"type": "http.request", "body": cuerpo, "more_body": False}
-            return {"type": "http.disconnect"}
+            # Un cliente real sigue conectado mientras llega la respuesta. Devolver
+            # http.disconnect aquí hace que Starlette 1.10 cancele FileResponse.
+            await asyncio.Event().wait()
 
         async def emitir(mensaje):
             if mensaje["type"] == "http.response.start":
@@ -123,7 +126,8 @@ class PruebasContratoHTTP(unittest.TestCase):
         codigo, cuerpo = llamar(self.app, "GET", "/api/status")
         datos = json.loads(cuerpo)
         self.assertEqual(codigo, 200)
-        self.assertEqual(set(datos), {"esp32", "lastLetter", "ts"})
+        self.assertEqual(set(datos), {"esp32", "lastLetter", "ts", "recognizer"})
+        self.assertEqual(datos["recognizer"], "personalizada")
         self.assertIsNone(datos["lastLetter"])
 
     def test_metodo_no_permitido(self):
@@ -234,12 +238,21 @@ class PruebasModuloP1(unittest.TestCase):
                 sys.path.remove(carpeta)
         self.assertEqual(datos["letter"], "A")  # su filtro valida al primer mensaje
 
+    def test_status_dice_que_cayo_al_stub_si_no_hay_modulo_de_p1(self):
+        # None en sys.modules hace que `import adaptador_p1` lance ImportError.
+        with mock.patch.dict(sys.modules, {"adaptador_p1": None}):
+            os.environ.pop("RECONOCEDOR", None)
+            app = crear_app()
+        _, cuerpo = llamar(app, "GET", "/api/status")
+        self.assertEqual(json.loads(cuerpo)["recognizer"], "reconocimiento_stub")
+
 
 class PruebasWeb(unittest.TestCase):
     def test_sirve_index(self):
         codigo, cuerpo = llamar(crear_app(reconocer=lambda p, m: (None, 0.0)), "GET", "/")
         self.assertEqual(codigo, 200)
         self.assertIn(b"Lector de dactilolog", cuerpo)
+        self.assertGreater(len(cuerpo), 1000)  # el index completo, no un cuerpo vacío
 
     def test_sin_carpeta_web_la_api_sigue_funcionando(self):
         with tempfile.TemporaryDirectory() as vacia:
