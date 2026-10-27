@@ -1,4 +1,4 @@
-// Aplicación web v0.3 (P2): captura de video, extracción de los 21 puntos clave
+// Aplicación web v0.4 (P2): captura de video, extracción de los 21 puntos clave
 // en el navegador con MediaPipe HandLandmarker y envío al orquestador.
 // Cubre RF01, RF02 y RF03; la vista de estado es la base de RF09 (P1).
 // Ninguna imagen sale del navegador: solo se envían coordenadas (RF02).
@@ -24,9 +24,9 @@ const CONFIG = {
   versionMediaPipe: "tasks-vision 0.10.14",
   ancho: 640,
   alto: 480,
-  // El video se pasa a MediaPipe sin espejar, así que su etiqueta sale invertida
-  // (ver corregirMano). Confirmar con la prueba cruzada R12.
-  invertirEtiquetaMano: true,
+  // Prueba R12 (P1, 2026-10-26): con el video sin espejar, MediaPipe JS ya etiqueta
+  // la mano real del usuario (derecha → "Right" 0.99, izquierda → "Left" 0.97). No invertir.
+  invertirEtiquetaMano: false,
   urlPuntos: "/api/landmarks",
   urlEstado: "/api/status",
   intervaloEstadoMs: 1000,

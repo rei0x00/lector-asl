@@ -24,10 +24,10 @@ export function extraerMano(resultado) {
 }
 
 /**
- * MediaPipe etiqueta la mano suponiendo que la imagen viene espejada (cámara
- * frontal volteada). La web le pasa el video SIN espejar, así que la etiqueta
- * sale invertida. Con `invertir = true` se envía la mano real del usuario.
- * Verificar con la prueba cruzada de R12 antes de congelar.
+ * La web le pasa el video SIN espejar y, según la prueba R12 (P1, 2026-10-26),
+ * MediaPipe JS ya devuelve la mano real del usuario en ese caso, por eso la web usa
+ * `invertir = false`. `invertir = true` solo serviría si se le pasara el video espejado.
+ * La opción se conserva por si cambia la versión de MediaPipe o la fuente del video.
  */
 export function corregirMano(etiqueta, invertir) {
   if (!MANOS_VALIDAS.includes(etiqueta)) return null;
