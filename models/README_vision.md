@@ -85,7 +85,12 @@ if aceptada:
     enviar_al_esp32(aceptada)               # llega una sola vez por letra
 
 barra = filtro.progreso()                   # 0.0 a 1.0, para dibujar una barra de carga
+en_pantalla = filtro.letra_actual           # letra aceptada que se sigue sosteniendo, o None
 ```
+
+`letra_actual` sirve para mostrar la letra en pantalla sin repetir la lógica del filtro:
+vale la letra aceptada mientras se siga sosteniendo (un parpadeo perdonado no la borra) y
+vuelve a `None` con un cambio real de letra, confianza baja sostenida o al bajar la mano.
 
 Reglas (parámetros del constructor):
 
@@ -96,18 +101,26 @@ Reglas (parámetros del constructor):
 | `umbral_confianza` | 0.8 | Por debajo, el fotograma cuenta como malo. El 0.8 viene del requisito del proyecto, no se calculó |
 | `tolerancia_frames` | 3 | Fotogramas malos que se perdonan por racha |
 | `n_sin_mano` | 5 | Fotogramas seguidos sin mano para poder repetir la misma letra |
+| `segundos_pausa` | `None` | Si pasa más que esto entre dos llamadas, se reinicia como si la mano hubiera salido. Desactivado por defecto; se recomienda `0.5` en el orquestador |
 
 Puntos que importan al integrar:
 - **Un filtro por usuario/conexión.** Guarda estado; no compartirlo entre sesiones.
 - **Hay que llamar `actualizar(None)` cuando no hay mano.** Si el navegador deja de
   enviar mensajes cuando no detecta la mano y el orquestador no lo traduce a
   `actualizar(None)`, la misma letra nunca se puede repetir (por ejemplo la doble L).
+  Como respaldo, si ese aviso se puede perder (la pestaña se pausa, un envío falla),
+  activar `segundos_pausa=0.5`.
+- **`actualizar(None)` significa solo «no hay mano».** Si la mano sí está pero no hay
+  letra válida en ese fotograma (por ejemplo, el reconocedor lanzó una excepción), no
+  pasar `None`: pasar la letra anterior o cualquier texto con `confianza=0.0`, para que
+  cuente como fotograma malo. Con `None`, 5 fallas seguidas rearman la repetición y la
+  misma letra se vuelve a enviar sin que la mano se haya bajado.
 - **El tiempo es el de llegada.** Por defecto usa `time.monotonic()` en el momento de
   la llamada. Si los fotogramas llegan por WebSocket en ráfagas, la medición de 1.0 s
   se distorsiona; pasar `ahora=` con la marca de captura si se tiene.
 - La latencia mínima de una letra es `segundos_min` (≈ 1 s) más la red. El requisito es
   ≤ 1.5 s, así que queda poco margen.
-- Prueba del filtro sin cámara: `python filtroEstabilidad.py` (10 pruebas automáticas).
+- Prueba del filtro sin cámara: `python filtroEstabilidad.py` (16 pruebas automáticas).
 
 ## Scripts de prueba (se ejecutan desde la carpeta `models/`)
 
@@ -120,6 +133,38 @@ Puntos que importan al integrar:
 `4_evaluar.py` guarda 30 muestras por letra, a lo mucho 4 por segundo, y el nombre
 del CSV es `persona_condicion_mano_fecha.csv`. Solo guarda cuando MediaPipe detecta la
 mano, así que los fotogramas donde no la detecta no aparecen en el CSV.
+
+## Para P2: cambios pendientes en la integración
+
+Resultado de la revisión del PR `feature/p2-web-orquestador` (2026-10-27). No bloquean
+ese PR; van en un PR de seguimiento desde develop.
+
+Usar lo nuevo del filtro (en `orquestador/adaptador_p1.py`):
+1. **`letra_actual`**: tomar de aquí la letra que se muestra y quitar `_mostrada` y
+   `_distintos`. Así deja de haber dos lógicas de tolerancia que pueden no coincidir, y la
+   letra deja de mostrarse "estable" cuando la confianza se queda baja.
+2. **`segundos_pausa=0.5`** al crear el filtro: es el respaldo que tenía el filtro
+   provisional por si nunca llega el aviso de «sin mano» (la pestaña se pausa, el fetch
+   pasa de 1 s). Sin esto, tras una pausa la doble letra no se envía.
+3. **No pasar `None` cuando hay mano**: si el reconocedor falla o da una letra inválida,
+   llamar `actualizar(letra, 0.0)` en vez de `actualizar(None)`. Con `None`, 5 fallas
+   seguidas rearman la repetición y la letra llega duplicada al ESP32.
+4. Al usar `filtro.reiniciar()` directamente, la rama de respaldo de `reiniciar()` (el
+   bucle con `_n_sin_mano`) ya no hace falta.
+
+Considerar también:
+5. **Cargar el modelo al arrancar** (`_obtener_modelo` al importar o en `crear_app`): hoy,
+   si falta `mlp_asl.onnx`, el error aparece hasta el primer fotograma, `/api/status`
+   dice `adaptador_p1` y se registra una traza por fotograma.
+6. **`web/app.js`, `bucle()`**: envolver `detectForVideo` en try/catch y seguir con
+   `requestAnimationFrame`; si no, una falla de MediaPipe (p. ej. se pierde la GPU) detiene
+   la detección sin avisar.
+7. **`app.py`, envío al ESP32**: ponerle límite de tiempo (`asyncio.wait_for`) o mandarlo
+   con `asyncio.create_task`, para que un ESP32 lento no haga que la web cancele la
+   solicitud. Coordinar con P4.
+8. **`app.py`**: proteger `filtro.actualizar` con el mismo try/except que el reconocedor.
+9. **`web/app.js`, `descargar()`**: usar hora local en el nombre del archivo
+   (`toISOString()` está en UTC).
 
 ## Pendiente
 
