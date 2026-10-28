@@ -68,6 +68,23 @@ export function aJsonLines(registros) {
   return registros.map((r) => JSON.stringify(r)).join("\n") + (registros.length ? "\n" : "");
 }
 
+/**
+ * Nombre del archivo de una grabación con la hora LOCAL (no UTC), para que
+ * cuadre con la bitácora de pruebas: puntos_B_2026-10-27-20-14-05.jsonl
+ */
+export function nombreArchivoGrabacion(etiqueta, fecha) {
+  const dos = (n) => String(n).padStart(2, "0");
+  const marca = [
+    fecha.getFullYear(),
+    dos(fecha.getMonth() + 1),
+    dos(fecha.getDate()),
+    dos(fecha.getHours()),
+    dos(fecha.getMinutes()),
+    dos(fecha.getSeconds()),
+  ].join("-");
+  return `puntos_${etiqueta || "sin-etiqueta"}_${marca}.jsonl`;
+}
+
 /** Cuenta eventos en una ventana deslizante para calcular tasas por segundo. */
 export class MedidorTasa {
   constructor(ventanaMs = 1000) {
