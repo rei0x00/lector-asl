@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -206,6 +207,33 @@ class PruebasIntegracionLibreria(unittest.TestCase):
 
     def test_letra_invalida_de_la_libreria_se_ignora(self):
         codigo, datos = post_json(crear_app(reconocer=lambda p, m: ("bb", 0.99)), solicitud())
+        self.assertEqual(codigo, 200)
+        self.assertIsNone(datos["letter"])
+
+
+class PruebasRobustez(unittest.TestCase):
+    def test_esp32_lento_no_retrasa_la_respuesta(self):
+        class EnlaceLento(EnlaceFalso):
+            async def enviar_letra(self, letra, confianza, ts):
+                await asyncio.sleep(2)
+
+        app = crear_app(reconocer=lambda p, m: ("B", 0.95), enlace=EnlaceLento())
+        for i in range(31):
+            post_json(app, solicitud(ts=1000 + 33 * i))
+        inicio = time.perf_counter()
+        _, datos = post_json(app, solicitud(ts=1000 + 33 * 31))  # aquí se acepta la B
+        self.assertLess(time.perf_counter() - inicio, 1.0)
+        self.assertEqual(datos["letter"], "B")
+
+    def test_falla_del_filtro_no_da_500(self):
+        class FiltroRoto:
+            def actualizar(self, letra, confianza, ts):
+                raise RuntimeError("falla simulada del filtro")
+
+            def reiniciar(self):
+                pass
+
+        codigo, datos = post_json(crear_app(reconocer=lambda p, m: ("B", 0.9), filtro=FiltroRoto()), solicitud())
         self.assertEqual(codigo, 200)
         self.assertIsNone(datos["letter"])
 

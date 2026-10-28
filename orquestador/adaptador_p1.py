@@ -57,6 +57,15 @@ MANOS = {"Right": "derecha", "Left": "izquierda"}
 SEGUNDOS_MIN = 1.0
 UMBRAL_CONFIANZA = 0.8
 
+# Respaldo por si se pierde el aviso de «sin mano» (pestaña en segundo plano,
+# fetch que pasa de 1 s): una pausa mayor entre mensajes reinicia el filtro.
+PAUSA_REINICIO_S = 1.0
+
+# Marcador para un fotograma con mano pero sin letra (falla o letra inválida del
+# reconocedor). Con confianza 0 el filtro de P1 lo cuenta como fotograma malo,
+# no como «sin mano», así que no rearma la repetición de la última letra.
+SIN_LETRA = "?"
+
 
 def _buscar(nombre: str) -> Path:
     for carpeta in (CARPETA_VISION / "models", CARPETA_VISION):
@@ -76,6 +85,11 @@ def _obtener_modelo() -> ReconocedorASL:
             ruta_clases=str(_buscar("mlp_classes.json")),
         )
     return _modelo
+
+
+# Se carga al importar: si falta mlp_asl.onnx o el modelo no abre, la importación
+# falla, el orquestador arranca con el stub y /api/status lo dice (recognizer).
+_obtener_modelo()
 
 
 def reconocer(puntos, mano):
@@ -100,9 +114,13 @@ class FiltroEstabilidad:
 
     def actualizar(self, letra, confianza, ts) -> ResultadoFiltro:
         ahora = ts / 1000.0
+        if self._ultimo_ahora is not None and ahora - self._ultimo_ahora > PAUSA_REINICIO_S:
+            self.reiniciar()
         self._ultimo_ahora = ahora
         if letra is None:
-            aceptada = self._filtro.actualizar(None, ahora=ahora)
+            # Hay mano pero no letra: fotograma malo, nunca actualizar(None).
+            # actualizar(None) se reserva para «sin mano» (ver reiniciar()).
+            aceptada = self._filtro.actualizar(SIN_LETRA, 0.0, ahora=ahora)
         else:
             aceptada = self._filtro.actualizar(letra, confianza, ahora=ahora)
 

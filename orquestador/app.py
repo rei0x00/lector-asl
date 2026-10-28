@@ -1,4 +1,4 @@
-"""Orquestador v1.0 (P2): servidor en el puerto 8000 con la librería de P1 integrada.
+"""Orquestador v1.1 (P2): servidor en el puerto 8000 con la librería de P1 integrada.
 
 Rutas:
     POST /api/landmarks  recibe los 21 puntos, invoca la librería de P1,
@@ -17,6 +17,7 @@ y abrir http://localhost:8000
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import json
 import logging
@@ -36,6 +37,7 @@ from enlace_esp32 import Enlace, EnlaceNulo
 from estabilidad_provisional import FiltroEstabilidad
 
 PUERTO = 8000
+LIMITE_ENVIO_ESP32_S = 0.3
 CARPETA_WEB = Path(__file__).resolve().parent.parent / "web"
 
 registro = logging.getLogger("orquestador")
@@ -65,7 +67,7 @@ def cargar_modulo_reconocimiento():
         try:
             modulo = importlib.import_module("adaptador_p1")
             nombre = "adaptador_p1"
-        except (ImportError, FileNotFoundError) as error:
+        except Exception as error:  # módulo, archivos o modelo de P1 no disponibles
             registro.warning(
                 "No se pudo cargar el módulo de P1 (%s). Se usa el stub: no se reconocerán letras.", error
             )
@@ -107,14 +109,28 @@ class Orquestador:
             self._filtro.reiniciar()
             return respuesta_puntos(None, 0.0, False, self._enlace.conectado())
         letra, confianza = self._invocar_reconocedor(solicitud.puntos, solicitud.mano)
-        resultado = self._filtro.actualizar(letra, confianza, solicitud.ts)
+        try:
+            resultado = self._filtro.actualizar(letra, confianza, solicitud.ts)
+        except Exception:
+            # Igual que con el reconocedor: una falla del filtro no debe dar 500.
+            registro.exception("El filtro de estabilidad falló")
+            return respuesta_puntos(None, 0.0, False, self._enlace.conectado())
         if resultado.nueva:
             self.ultima_letra = resultado.letra
-            try:
-                await self._enlace.enviar_letra(resultado.letra, confianza, ahora_ms())
-            except Exception:
-                registro.exception("No se pudo enviar la letra al ESP32")
+            await self._enviar_al_esp32(resultado.letra, confianza)
         return respuesta_puntos(resultado.letra, confianza, resultado.estable, self._enlace.conectado())
+
+    async def _enviar_al_esp32(self, letra: str, confianza: float) -> None:
+        # Con límite de tiempo: un ESP32 lento no debe retrasar la respuesta a la
+        # web (que cancela el fetch a 1 s). Pendiente de acordar el valor con P4.
+        try:
+            await asyncio.wait_for(
+                self._enlace.enviar_letra(letra, confianza, ahora_ms()), timeout=LIMITE_ENVIO_ESP32_S
+            )
+        except asyncio.TimeoutError:
+            registro.warning("El envío de %r al ESP32 pasó de %.1f s", letra, LIMITE_ENVIO_ESP32_S)
+        except Exception:
+            registro.exception("No se pudo enviar la letra al ESP32")
 
     def estado(self) -> dict:
         return respuesta_estado(self._enlace.conectado(), self.ultima_letra, ahora_ms(), self.libreria)
