@@ -9,6 +9,7 @@ import {
   extraerMano,
   MedidorTasa,
   NUM_PUNTOS,
+  nombreArchivoGrabacion,
 } from "./contrato.js";
 
 const puntos = Array.from({ length: NUM_PUNTOS }, (_, i) => ({ x: i / 21, y: 0.5, z: -0.01, visibility: 0 }));
@@ -61,4 +62,10 @@ test("exporta los registros grabados como JSON Lines", () => {
   assert.equal(texto, '{"a":1}\n{"b":2}\n');
   assert.deepEqual(texto.trim().split("\n").map((l) => JSON.parse(l)), [{ a: 1 }, { b: 2 }]);
   assert.equal(aJsonLines([]), "");
+});
+
+test("nombra la grabación con la hora local, no UTC", () => {
+  const fecha = new Date(2026, 9, 27, 20, 14, 5); // 27/10/2026 20:14:05 hora local
+  assert.equal(nombreArchivoGrabacion("B", fecha), "puntos_B_2026-10-27-20-14-05.jsonl");
+  assert.equal(nombreArchivoGrabacion(null, fecha), "puntos_sin-etiqueta_2026-10-27-20-14-05.jsonl");
 });

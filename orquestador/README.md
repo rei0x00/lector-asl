@@ -1,6 +1,6 @@
 # Web y orquestador (P2) · Lector de dactilología ASL
 
-Web v0.4 (captura, MediaPipe, envío y grabación de puntos) y orquestador v1.0
+Web v0.5 (captura, MediaPipe, envío y grabación de puntos) y orquestador v1.1
 (servidor en el puerto 8000 con el módulo de visión de P1 integrado). Los comandos se ejecutan desde la raíz del repositorio salvo que se indique otra carpeta.
 
 ## Requisitos
@@ -29,8 +29,8 @@ Al arrancar, la consola dice qué librería se usa:
 ## Pruebas
 
 ```bash
-cd orquestador && python -m unittest -v                     # 30 pruebas (9 usan el modelo real de P1)
-cd web && node --test pruebas.mjs                            # 7 pruebas
+cd orquestador && python -m unittest -v                     # 36 pruebas (11 usan el modelo real de P1)
+cd web && node --test pruebas.mjs                            # 8 pruebas
 python orquestador/enviar_puntos_prueba.py      # PR-02 sin cámara (servidor encendido)
 ```
 
@@ -71,7 +71,14 @@ El adaptador:
 - usa el filtro de estabilidad de P1 (1.0 s y 5 fotogramas, umbral 0.8) con el `ts`
   del mensaje como `ahora`;
 - al recibir «sin mano» llama a `reiniciar()` del filtro de P1. La web solo lo manda
-  tras 5 fotogramas seguidos sin mano (igual que `n_sin_mano` de P1).
+  tras 5 fotogramas seguidos sin mano (igual que `n_sin_mano` de P1);
+- si el reconocedor falla en un fotograma, lo pasa como fotograma malo (confianza 0),
+  no como «sin mano», para no reenviar la última letra;
+- si pasan más de 1 s entre mensajes (pestaña oculta, aviso perdido), reinicia el filtro;
+- carga el modelo al arrancar: si falta, el servidor usa el stub desde el inicio.
+
+El envío al ESP32 tiene un límite de 0.3 s para no retrasar la respuesta a la web
+(valor por acordar con P4).
 
 `test_integracion_p1.py` reproduce los CSV reales de `models/resultados/` por HTTP:
 el adaptador da exactamente lo mismo que llamar a P1 directo, una letra sostenida

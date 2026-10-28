@@ -114,6 +114,28 @@ class PruebasIntegracionModuloReal(unittest.TestCase):
         self.assertTrue(all(r.letra == "B" for r in resultados[35:]))
         self.assertEqual(sum(r.nueva for r in resultados), 1)
 
+    def test_fallas_del_reconocedor_no_reenvian_la_letra(self):
+        # Seguimiento de P1: fallas = fotogramas malos, no «sin mano».
+        filtro = self.adaptador.FiltroEstabilidad()
+        secuencia = ["B"] * 40 + [None] * 8 + ["B"] * 40
+        ts = [1000 + 33 * i for i in range(len(secuencia))]
+        nuevas = [filtro.actualizar(l, 0.95 if l else 0.0, t).nueva for l, t in zip(secuencia, ts)]
+        self.assertEqual(sum(nuevas), 1)
+
+    def test_pausa_larga_rearma_la_doble_letra(self):
+        # Seguimiento de P1: si se pierde el «sin mano» (pestaña oculta), una pausa
+        # mayor a PAUSA_REINICIO_S reinicia el filtro.
+        filtro = self.adaptador.FiltroEstabilidad()
+        nuevas = [filtro.actualizar("L", 0.95, 1000 + 33 * i).nueva for i in range(40)]
+        nuevas += [filtro.actualizar("L", 0.95, 5000 + 33 * i).nueva for i in range(40)]
+        self.assertEqual(sum(nuevas), 2)
+
+    def test_pausa_corta_no_rearma(self):
+        filtro = self.adaptador.FiltroEstabilidad()
+        nuevas = [filtro.actualizar("L", 0.95, 1000 + 33 * i).nueva for i in range(40)]
+        nuevas += [filtro.actualizar("L", 0.95, 2800 + 33 * i).nueva for i in range(40)]  # 0.5 s de hueco
+        self.assertEqual(sum(nuevas), 1)
+
     def test_cambio_sostenido_si_borra_la_letra_mostrada(self):
         filtro = self.adaptador.FiltroEstabilidad()
         secuencia = ["B"] * 40 + ["C"] * 5

@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_orquestador import EnlaceFalso, post_json, solicitud  # noqa: E402
 
@@ -90,6 +90,24 @@ class PruebasAdaptadorP1(unittest.TestCase):
         from app import crear_app
 
         return crear_app(enlace=enlace)
+
+    def test_sin_modelo_cae_al_stub_desde_el_arranque(self):
+        (Path(os.environ["CARPETA_VISION"]) / "models" / "mlp_asl.onnx").unlink()
+        for nombre in ("adaptador_p1", "reconocedor_asl", "filtroEstabilidad"):
+            sys.modules.pop(nombre, None)
+        with self.assertRaises(FileNotFoundError):
+            importlib.import_module("adaptador_p1")  # falla al importar, no en el primer fotograma
+
+        from app import crear_app
+        from test_orquestador import llamar
+
+        del os.environ["RECONOCEDOR"]
+        try:
+            app = crear_app()
+        finally:
+            os.environ["RECONOCEDOR"] = "adaptador_p1"
+        _, cuerpo = llamar(app, "GET", "/api/status")
+        self.assertEqual(json.loads(cuerpo)["recognizer"], "reconocimiento_stub")
 
     def test_traduce_la_mano_del_contrato(self):
         self.adaptador.reconocer([(0, 0, 0)] * 21, "Right")

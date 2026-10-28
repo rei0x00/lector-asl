@@ -1,4 +1,4 @@
-// Aplicación web v0.4 (P2): captura de video, extracción de los 21 puntos clave
+// Aplicación web v0.5 (P2): captura de video, extracción de los 21 puntos clave
 // en el navegador con MediaPipe HandLandmarker y envío al orquestador.
 // Cubre RF01, RF02 y RF03; la vista de estado es la base de RF09 (P1).
 // Ninguna imagen sale del navegador: solo se envían coordenadas (RF02).
@@ -15,6 +15,7 @@ import {
   corregirMano,
   extraerMano,
   MedidorTasa,
+  nombreArchivoGrabacion,
 } from "./contrato.js";
 
 const CONFIG = {
@@ -52,6 +53,7 @@ let envioEnCurso = false;
 let sinManoPendiente = null; // mensaje de «sin mano» que espera turno para enviarse
 let habiaMano = false;
 let fotogramasSinManoSeguidos = 0;
+let huboErrorEnBucle = false;
 let fotogramasDescartados = 0;
 let ultimoRttMs = null;
 let ultimaActualizacionPanel = 0;
@@ -126,16 +128,31 @@ async function iniciarCamara() {
 
 // ---------- Bucle por fotograma ----------
 
+// El try/catch evita que una excepción (p. ej. se pierde el contexto WebGL con el
+// delegado GPU) detenga el bucle en silencio: se avisa y se sigue intentando.
 function bucle() {
-  if (video.currentTime !== ultimoTiempoVideo) {
-    ultimoTiempoVideo = video.currentTime;
-    const resultado = detector.detectForVideo(video, performance.now());
-    tasaDeteccion.registrar();
-    dibujar(resultado);
-    procesarResultado(resultado);
+  try {
+    if (video.currentTime !== ultimoTiempoVideo) {
+      ultimoTiempoVideo = video.currentTime;
+      const resultado = detector.detectForVideo(video, performance.now());
+      tasaDeteccion.registrar();
+      dibujar(resultado);
+      procesarResultado(resultado);
+      if (huboErrorEnBucle) {
+        huboErrorEnBucle = false;
+        mostrarMensaje("");
+      }
+    }
+    actualizarRendimiento();
+  } catch (error) {
+    console.error(error);
+    if (!huboErrorEnBucle) {
+      huboErrorEnBucle = true;
+      mostrarMensaje(`La detección falló: ${error?.message ?? error}. Si no se recupera, recarga la página.`, true);
+    }
+  } finally {
+    requestAnimationFrame(bucle);
   }
-  actualizarRendimiento();
-  requestAnimationFrame(bucle);
 }
 
 function procesarResultado(resultado) {
@@ -271,12 +288,10 @@ function alternarGrabacion() {
 }
 
 function descargar(datos) {
-  const etiqueta = datos[0].label ?? "sin-etiqueta";
-  const fecha = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   const archivo = new Blob([aJsonLines(datos)], { type: "application/x-ndjson" });
   const enlace = document.createElement("a");
   enlace.href = URL.createObjectURL(archivo);
-  enlace.download = `puntos_${etiqueta}_${fecha}.jsonl`;
+  enlace.download = nombreArchivoGrabacion(datos[0].label, new Date());
   enlace.click();
   setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
 }
