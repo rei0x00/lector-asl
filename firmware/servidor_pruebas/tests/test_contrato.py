@@ -128,6 +128,39 @@ async def test_kill_cierra_conexion(servidor: int) -> None:
         await asyncio.wait_for(cliente.recv(), timeout=1)
 
 
+async def test_aleatorio_envia_letras_del_mvp(servidor: int) -> None:
+    """El comando aleatorio envia N mensajes letter con letras del corpus MVP."""
+    cliente = await conectar(servidor)
+    await asyncio.sleep(0.05)
+    await servidor_ws.comando_aleatorio(cantidad=5, intervalo_ms=0, continuo=False)
+    for _ in range(5):
+        recibido = json.loads(await asyncio.wait_for(cliente.recv(), timeout=1))
+        assert recibido["type"] == "letter"
+        assert recibido["letter"] in servidor_ws.LETRAS_MVP
+        assert 0.0 <= recibido["confidence"] <= 1.0
+        assert isinstance(recibido["ts"], int)
+    await cliente.close()
+
+
+async def test_aleatorio_sin_conexion_no_envia(servidor: int) -> None:
+    """Sin ESP32 conectado el comando aleatorio no envia nada."""
+    servidor_ws.ESTADO.esp32_conectado = False
+    await servidor_ws.comando_aleatorio(cantidad=5, intervalo_ms=0, continuo=False)
+    assert servidor_ws.ESTADO.letras_entregadas == 0
+
+
+async def test_comando_aleatorio_desde_la_cli(servidor: int) -> None:
+    """El comando `aleatorio 3` de la CLI envia tres letras y reporta."""
+    cliente = await conectar(servidor)
+    await asyncio.sleep(0.05)
+    await servidor_ws.ejecutar_comando("aleatorio 3")
+    for _ in range(3):
+        recibido = json.loads(await asyncio.wait_for(cliente.recv(), timeout=1))
+        assert recibido["type"] == "letter"
+        assert recibido["letter"] in servidor_ws.LETRAS_MVP
+    await cliente.close()
+
+
 async def test_api_status_http(servidor: int) -> None:
     """GET /api/status responde el contrato HTTP (docs/03_arquitectura.md)."""
 

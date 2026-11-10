@@ -10,6 +10,10 @@ Contrato de mensajes (JSON v1.0, `docs/03_arquitectura.md`), puerto 8000:
     pong   ESP32 -> servidor   {"type":"pong","ts":123}
     error  servidor -> ESP32   {"type":"error","reason":"invalid_json"}
 
+Comandos de CLI para enviar letras aleatorias del corpus MVP:
+    aleatorio [N] [ms]        N letras (20 por defecto) cada ms (200 por defecto)
+    aleatorio continuo [ms]   envio continuo hasta Ctrl+C o caida del cliente
+
 Uso:
     python3 servidor_ws.py [--host 127.0.0.1] [--port 8000]
 
@@ -38,6 +42,10 @@ LETRAS_MVP = ("B", "C", "D", "F", "I", "K", "L", "O", "W", "Y")
 # Parametros de latido y deteccion de caidas (RNF04).
 INTERVALO_PING_S = 2.0
 TIMEOUT_PONG_S = 3.0
+
+# Valores por defecto del comando `aleatorio`.
+CANTIDAD_ALEATORIA_DEFECTO = 20
+INTERVALO_ALEATORIO_DEFECTO_MS = 200
 
 LOG = logging.getLogger("servidor_pruebas")
 
@@ -256,6 +264,49 @@ async def comando_auto(letras: int, intervalo_ms: int) -> None:
     )
 
 
+async def comando_aleatorio(cantidad: int, intervalo_ms: int, continuo: bool) -> None:
+    """Envia letras aleatorias del corpus MVP al ESP32 (apoyo a PR-07/PR-11).
+
+    Reutiliza `enviar_letra`, que ya valida el corpus del MVP, asigna una
+    confianza aleatoria y registra la ultima letra. En modo continuo repite
+    el envio hasta que se interrumpa la CLI o el cliente caiga.
+    """
+    if not ESTADO.esp32_conectado:
+        log_evento("aleatorio_omitido", motivo="esp32_desconectado")
+        return
+
+    if continuo:
+        log_evento("aleatorio_iniciado", modo="continuo", intervalo_ms=intervalo_ms)
+        while ESTADO.esp32_conectado:
+            await enviar_letra(random.choice(LETRAS_MVP))
+            await asyncio.sleep(intervalo_ms / 1000)
+        log_evento("aleatorio_detenido", motivo="esp32_desconectado")
+        return
+
+    log_evento("aleatorio_iniciado", modo="finito", cantidad=cantidad, intervalo_ms=intervalo_ms)
+    ESTADO.letras_enviadas = 0
+    ESTADO.letras_entregadas = 0
+    descartadas = 0
+    letras_vistas: set[str] = set()
+    for _ in range(cantidad):
+        letra = random.choice(LETRAS_MVP)
+        if not await enviar_letra(letra):
+            descartadas += 1
+        else:
+            letras_vistas.add(letra)
+        await asyncio.sleep(intervalo_ms / 1000)
+    enviadas = ESTADO.letras_entregadas
+    tasa = 100 * ESTADO.letras_entregadas / cantidad if cantidad else 0
+    log_evento(
+        "reporte_aleatorio",
+        objetivo=cantidad,
+        enviadas=enviadas,
+        descartadas=descartadas,
+        tasa=f"{tasa:.1f}%",
+        letras_vistas="".join(sorted(letras_vistas)) or "-",
+    )
+
+
 async def comando_latencia(muestras: int) -> None:
     """Mide ida y vuelta letra -> pong (base de PR-10)."""
     ESTADO.latencias_ms.clear()
@@ -285,6 +336,34 @@ async def comando_kill() -> None:
     marcar_caida(motivo="kill")
 
 
+async def _ejecutar_aleatorio(args: list[str]) -> None:
+    """Interpreta los argumentos de ``aleatorio [N] [ms] | aleatorio continuo [ms]``.
+
+    Los argumentos no numericos o fuera de rango se descartan con un aviso y
+    se usa el valor por defecto, sin abortar el servidor.
+    """
+    continuo = False
+    numericos: list[int] = []
+    for arg in args:
+        if arg.lower() == "continuo":
+            continuo = True
+            continue
+        try:
+            valor = int(arg)
+        except ValueError:
+            print(f"Argumento no valido: {arg}. Se usa el valor por defecto.")
+            continue
+        numericos.append(max(0, valor))
+
+    cantidad = numericos[0] if numericos else CANTIDAD_ALEATORIA_DEFECTO
+    intervalo_ms = numericos[1] if len(numericos) > 1 else INTERVALO_ALEATORIO_DEFECTO_MS
+    if not continuo and cantidad <= 0:
+        print("La cantidad debe ser mayor que cero. Se usa el valor por defecto.")
+        cantidad = CANTIDAD_ALEATORIA_DEFECTO
+
+    await comando_aleatorio(cantidad=cantidad, intervalo_ms=intervalo_ms, continuo=continuo)
+
+
 async def ejecutar_comando(linea: str) -> bool:
     """Ejecuta un comando de CLI. Devuelve False si hay que salir."""
     partes = linea.strip().split()
@@ -309,12 +388,17 @@ async def ejecutar_comando(linea: str) -> bool:
             )
         elif comando == "ip":
             print(f"ESP32 debe apuntar a ORQUESTADOR_HOST={ip_local()} (puerto 8000)")
+        elif comando == "aleatorio":
+            await _ejecutar_aleatorio(args)
         elif comando == "auto":
             await comando_auto(letras=100, intervalo_ms=200)
         elif comando == "latencia":
             await comando_latencia(muestras=5)
         elif comando == "help":
-            print("Comandos: letter <X> | auto | latencia | error | kill | status | ip | salir")
+            print(
+                "Comandos: letter <X> | aleatorio [N] [ms] | aleatorio continuo [ms] | "
+                "auto | latencia | error | kill | status | ip | salir"
+            )
         else:
             print("Comando no reconocido. Usa 'help'.")
     except Exception as error:  # pragma: no cover - salvaguarda de CLI
@@ -361,7 +445,10 @@ async def main(host: str, port: int, comandos: list[str] | None = None, duracion
     latido = asyncio.create_task(bucle_latido())
     tarea_cli = asyncio.create_task(bucle_cli(comandos))
     try:
-        print("Comandos: letter <X> | auto | latencia | error | kill | status | ip | salir")
+        print(
+            "Comandos: letter <X> | aleatorio [N] [ms] | aleatorio continuo [ms] | "
+            "auto | latencia | error | kill | status | ip | salir"
+        )
         async with serve(
             manejar_cliente, host, port, process_request=normalizar_handshake
         ):

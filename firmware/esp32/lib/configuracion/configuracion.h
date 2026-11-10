@@ -21,19 +21,19 @@ namespace configuracion {
 #ifdef WIFI_SSID
 constexpr const char* RED_SSID = WIFI_SSID;
 #else
-constexpr const char* RED_SSID = "";
+constexpr const char* RED_SSID = "rei";
 #endif
 
 #ifdef WIFI_PASS
 constexpr const char* RED_CLAVE = WIFI_PASS;
 #else
-constexpr const char* RED_CLAVE = "";
+constexpr const char* RED_CLAVE = "12345678";
 #endif
 
 #ifdef ORQUESTADOR_HOST
 constexpr const char* HOST_ORQUESTADOR = ORQUESTADOR_HOST;
 #else
-constexpr const char* HOST_ORQUESTADOR = "127.0.0.1";
+constexpr const char* HOST_ORQUESTADOR = "172.20.10.2";
 #endif
 
 #ifdef ORQUESTADOR_PUERTO
