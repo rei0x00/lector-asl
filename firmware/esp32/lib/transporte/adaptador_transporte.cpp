@@ -105,8 +105,6 @@ void asegurar_red() {
 } // namespace
 
 void transporte_iniciar() {
-  Serial.begin(115200);
-  delay(200);
   registrar("Iniciando transporte Wi-Fi + WebSocket");
   asegurar_red();
   cliente.begin(HOST_ORQUESTADOR, PUERTO_ORQUESTADOR, "/");
