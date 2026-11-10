@@ -7,6 +7,9 @@
 ;   export ORQUESTADOR_HOST="192.168.1.50"
 ;
 ; platformio_override.ini se carga automaticamente y no se versiona.
+;
+; Para habilitar los comandos de desarrollo L:X y LISTA usa el entorno
+; esp32-s3-devkitc-1-dev; no es necesario declarar ASL_MODO_DESARROLLO aqui.
 
 [env:esp32-s3-devkitc-1]
 build_flags =
