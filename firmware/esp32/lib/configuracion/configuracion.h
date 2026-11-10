@@ -50,8 +50,8 @@ constexpr unsigned long RECONEXION_MAX_MS = 4000;
 constexpr size_t MAX_LINEA = 512;
 
 // ---------- OLED SSD1306 ----------
-constexpr uint8_t PIN_SDA = 8;
-constexpr uint8_t PIN_SCL = 9;
+constexpr uint8_t PIN_SDA = 41;
+constexpr uint8_t PIN_SCL = 42;
 constexpr uint8_t OLED_DIRECCION = 0x3C;
 constexpr uint8_t OLED_ANCHO = 128;
 constexpr uint8_t OLED_ALTO = 64;
@@ -59,9 +59,9 @@ constexpr uint8_t OLED_TAMANO_TEXTO = 6;
 constexpr uint32_t OLED_FRECUENCIA_I2C = 100000;
 
 // ---------- I2S / MAX98357A ----------
-constexpr int PIN_I2S_BCLK = 5;
-constexpr int PIN_I2S_LRC = 6;
-constexpr int PIN_I2S_DIN = 7;
+constexpr int PIN_I2S_BCLK = 45;
+constexpr int PIN_I2S_LRC = 21;
+constexpr int PIN_I2S_DIN = 14;
 constexpr uint32_t AUDIO_FRECUENCIA = 16000;
 constexpr float AUDIO_VOLUMEN = 1.0f;
 constexpr int16_t AUDIO_AMPLITUD_TONO = 5000;
