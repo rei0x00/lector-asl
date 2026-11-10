@@ -4,8 +4,9 @@
  * Integrante: P3
  * Version: 1.0
  *
- * Parametros fisicos y de tiempo compartidos por los adaptadores. Centralizarlos
- * evita numeros magicos dispersos y facilita el montaje final (RF08, PR-07).
+ * Parametros fisicos, de red y de tiempo compartidos por los adaptadores.
+ * Centralizarlos evita numeros magicos dispersos y facilita el montaje final
+ * (RF08, PR-07).
  */
 
 #ifndef CONFIGURACION_H
@@ -14,6 +15,39 @@
 #include <Arduino.h>
 
 namespace configuracion {
+
+// ---------- Red / WebSocket ----------
+/** Credenciales y destino inyectados por variables de entorno (build_flags). */
+#ifdef WIFI_SSID
+constexpr const char* RED_SSID = WIFI_SSID;
+#else
+constexpr const char* RED_SSID = "";
+#endif
+
+#ifdef WIFI_PASS
+constexpr const char* RED_CLAVE = WIFI_PASS;
+#else
+constexpr const char* RED_CLAVE = "";
+#endif
+
+#ifdef ORQUESTADOR_HOST
+constexpr const char* HOST_ORQUESTADOR = ORQUESTADOR_HOST;
+#else
+constexpr const char* HOST_ORQUESTADOR = "127.0.0.1";
+#endif
+
+#ifdef ORQUESTADOR_PUERTO
+constexpr uint16_t PUERTO_ORQUESTADOR = ORQUESTADOR_PUERTO;
+#else
+constexpr uint16_t PUERTO_ORQUESTADOR = 8000;
+#endif
+
+/** Reintento de reconexion: arranca en 500 ms y se acota a 4 s (< 5 s). */
+constexpr unsigned long RECONEXION_BASE_MS = 500;
+constexpr unsigned long RECONEXION_MAX_MS = 4000;
+
+/** Tamano maximo de una linea JSON recibida. */
+constexpr size_t MAX_LINEA = 512;
 
 // ---------- OLED SSD1306 ----------
 constexpr uint8_t PIN_SDA = 8;

@@ -18,44 +18,14 @@
 #include <WebSocketsClient.h>
 #include <WiFi.h>
 
+#include "configuracion.h"
+
 namespace {
-
-/** Credenciales y destino inyectados por variables de entorno (build_flags). */
-#ifdef WIFI_SSID
-constexpr const char* RED_SSID = WIFI_SSID;
-#else
-constexpr const char* RED_SSID = "";
-#endif
-
-#ifdef WIFI_PASS
-constexpr const char* RED_CLAVE = WIFI_PASS;
-#else
-constexpr const char* RED_CLAVE = "";
-#endif
-
-#ifdef ORQUESTADOR_HOST
-constexpr const char* HOST_ORQUESTADOR = ORQUESTADOR_HOST;
-#else
-constexpr const char* HOST_ORQUESTADOR = "127.0.0.1";
-#endif
-
-#ifdef ORQUESTADOR_PUERTO
-constexpr uint16_t PUERTO_ORQUESTADOR = ORQUESTADOR_PUERTO;
-#else
-constexpr uint16_t PUERTO_ORQUESTADOR = 8000;
-#endif
-
-/** Reintento de reconexion: arranca en 500 ms y se acota a 4 s (< 5 s). */
-constexpr unsigned long RECONEXION_BASE_MS = 500;
-constexpr unsigned long RECONEXION_MAX_MS = 4000;
-
-/** Tamano maximo de una linea JSON recibida. */
-constexpr size_t MAX_LINEA = 512;
 
 WebSocketsClient cliente;
 bool ws_conectado = false;
 unsigned long ultimo_intento_ms = 0;
-unsigned long espera_reconexion_ms = RECONEXION_BASE_MS;
+unsigned long espera_reconexion_ms = configuracion::RECONEXION_BASE_MS;
 
 /** Buffer de lineas recibidas del callback (consumido por transporte_recibir). */
 String lineas_pendientes;
@@ -70,7 +40,7 @@ void al_evento(WStype_t tipo, uint8_t* carga, size_t longitud) {
   switch (tipo) {
   case WStype_CONNECTED:
     ws_conectado = true;
-    espera_reconexion_ms = RECONEXION_BASE_MS;
+    espera_reconexion_ms = configuracion::RECONEXION_BASE_MS;
     registrar("WebSocket conectado");
     break;
   case WStype_DISCONNECTED:
@@ -97,7 +67,7 @@ void asegurar_red() {
   }
   if (WiFi.getMode() == WIFI_OFF) {
     WiFi.mode(WIFI_STA);
-    WiFi.begin(RED_SSID, RED_CLAVE);
+    WiFi.begin(configuracion::RED_SSID, configuracion::RED_CLAVE);
     registrar("Asociando Wi-Fi...");
   }
 }
@@ -107,10 +77,10 @@ void asegurar_red() {
 void transporte_iniciar() {
   registrar("Iniciando transporte Wi-Fi + WebSocket");
   asegurar_red();
-  cliente.begin(HOST_ORQUESTADOR, PUERTO_ORQUESTADOR, "/");
+  cliente.begin(configuracion::HOST_ORQUESTADOR, configuracion::PUERTO_ORQUESTADOR, "/");
   cliente.onEvent(al_evento);
-  cliente.setReconnectInterval(RECONEXION_BASE_MS);
-  lineas_pendientes.reserve(MAX_LINEA);
+  cliente.setReconnectInterval(configuracion::RECONEXION_BASE_MS);
+  lineas_pendientes.reserve(configuracion::MAX_LINEA);
 }
 
 void transporte_actualizar() {
@@ -156,14 +126,14 @@ void transporte_reconectar() {
     return;
   }
   ultimo_intento_ms = ahora;
-  espera_reconexion_ms = min(espera_reconexion_ms * 2, RECONEXION_MAX_MS);
+  espera_reconexion_ms = min(espera_reconexion_ms * 2, configuracion::RECONEXION_MAX_MS);
   if (WiFi.status() != WL_CONNECTED) {
     WiFi.disconnect();
-    WiFi.begin(RED_SSID, RED_CLAVE);
+    WiFi.begin(configuracion::RED_SSID, configuracion::RED_CLAVE);
     registrar("Reintentando Wi-Fi");
     return;
   }
   cliente.disconnect();
-  cliente.begin(HOST_ORQUESTADOR, PUERTO_ORQUESTADOR, "/");
+  cliente.begin(configuracion::HOST_ORQUESTADOR, configuracion::PUERTO_ORQUESTADOR, "/");
   registrar("Reintentando WebSocket");
 }
