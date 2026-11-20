@@ -68,3 +68,27 @@ Detalle de responsabilidades en [00_datos_equipo.md](00_datos_equipo.md).
 | [a_estandares_codificacion.md](docs/a_estandares_codificacion.md) | GEN | Convenciones de código y herramientas. |
 | [b_glosario.md](docs/b_glosario.md) | GEN | Términos y siglas. |
 | [c_referencias.md](docs/c_referencias.md) | GEN | Referencias y fuentes. |
+
+
+## Módulo de visión (P1)
+
+Reconocedor de letras ASL a partir de los 21 puntos de mano de MediaPipe.
+
+**Alcance**
+- El modelo funciona con **mano derecha**.
+- Accuracy medida con mano derecha (con la regla de D): Mau 89.7 %, Fernando 96.7 %, Iker 92.0 %. 
+- Limitación conocida: la K varía según la persona (distancia pulgar–dedo medio).
+
+**Uso**
+- API: `from reconocedor_asl import predecir`, luego `predecir(puntos)` con los 21 puntos crudos. El parámetro `mano` es opcional.
+- Prueba en vivo: `python 3_prueba_envivo.py`
+- Evaluación y CSV: `python 4_evaluar.py`
+- Reevaluación sin cámara: `python 5_revaluar.py resultados/ARCHIVO.csv`
+
+**Archivos**
+- `reconocedor_asl.py`, `mlp_asl.onnx`, `mlp_classes.json`: vía principal
+- `models/hand_landmarker.task`: modelo de MediaPipe
+- `extra_random_forest/`: modelo alterno, solo como extra
+- `resultados/`: CSV de evidencia
+
+**Atribución:** `modelo nocontextdoruk/asl-landmark-mlp`, entrenado con ASL-HG, licencia CC BY-NC 4.0.

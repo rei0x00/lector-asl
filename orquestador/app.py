@@ -1,0 +1,191 @@
+"""Orquestador v1.1 (P2): servidor en el puerto 8000 con la librería de P1 integrada.
+
+Rutas:
+    POST /api/landmarks  recibe los 21 puntos, invoca la librería de P1,
+                         aplica el filtro de estabilidad y responde según
+                         el contrato v1.0. También acepta el mensaje de
+                         «sin mano» propuesto para v1.1.
+    GET  /api/status     estado del ESP32 y última letra estable.
+    /                    sirve la aplicación web (mismo origen, sin CORS).
+
+Requiere Python 3.10 o superior (probado con 3.11, 3.13 y 3.14).
+Ejecutar desde la carpeta orquestador/:
+    pip install -r requirements.txt
+    python app.py
+y abrir http://localhost:8000
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import json
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Callable
+
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from contrato import ErrorContrato, respuesta_estado, respuesta_puntos, validar_solicitud_puntos
+from enlace_esp32 import Enlace, EnlaceNulo
+from estabilidad_provisional import FiltroEstabilidad
+
+PUERTO = 8000
+LIMITE_ENVIO_ESP32_S = 0.3
+CARPETA_WEB = Path(__file__).resolve().parent.parent / "web"
+
+registro = logging.getLogger("orquestador")
+
+Reconocedor = Callable[[list[tuple[float, float, float]], str], tuple[str | None, float]]
+
+
+def ahora_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def cargar_modulo_reconocimiento():
+    """Elige la librería de reconocimiento.
+
+    - Si existe la variable RECONOCEDOR, se usa ese módulo tal cual.
+    - Si no, se intenta el módulo de P1 (adaptador_p1, que lo busca en models/).
+    - Si el módulo de P1 no está o faltan numpy/onnxruntime, se usa el stub y se
+      avisa en la consola, para que la web y las pruebas sigan funcionando.
+
+    El módulo debe exponer `reconocer(puntos, mano)` y puede exponer una clase
+    `FiltroEstabilidad`; si no la trae, se usa el filtro provisional.
+    """
+    nombre = os.environ.get("RECONOCEDOR")
+    if nombre:
+        modulo = importlib.import_module(nombre)
+    else:
+        try:
+            modulo = importlib.import_module("adaptador_p1")
+            nombre = "adaptador_p1"
+        except Exception as error:  # módulo, archivos o modelo de P1 no disponibles
+            registro.warning(
+                "No se pudo cargar el módulo de P1 (%s). Se usa el stub: no se reconocerán letras.", error
+            )
+            modulo = importlib.import_module("reconocimiento_stub")
+            nombre = "reconocimiento_stub"
+    registro.info("Librería de reconocimiento: %s", nombre)
+    return modulo, nombre
+
+
+class Orquestador:
+    def __init__(
+        self, reconocer: Reconocedor, filtro: FiltroEstabilidad, enlace: Enlace, libreria: str = "personalizada"
+    ) -> None:
+        self.libreria = libreria
+        self._reconocer = reconocer
+        self._filtro = filtro
+        self._enlace = enlace
+        self.ultima_letra: str | None = None
+
+    def _invocar_reconocedor(self, puntos, mano) -> tuple[str | None, float]:
+        # Una falla de la librería no debe tumbar el servidor: se registra y se
+        # trata como "sin letra" en este fotograma.
+        try:
+            letra, confianza = self._reconocer(list(puntos), mano)
+        except Exception:
+            registro.exception("La librería de reconocimiento falló")
+            return None, 0.0
+        if letra is not None and not (isinstance(letra, str) and len(letra) == 1 and letra.isupper()):
+            registro.warning("Letra inválida de la librería: %r", letra)
+            return None, 0.0
+        try:
+            confianza = float(confianza)
+        except (TypeError, ValueError):
+            return None, 0.0
+        return letra, confianza
+
+    async def procesar(self, solicitud) -> dict:
+        if solicitud.sin_mano:
+            self._filtro.reiniciar()
+            return respuesta_puntos(None, 0.0, False, self._enlace.conectado())
+        letra, confianza = self._invocar_reconocedor(solicitud.puntos, solicitud.mano)
+        try:
+            resultado = self._filtro.actualizar(letra, confianza, solicitud.ts)
+        except Exception:
+            # Igual que con el reconocedor: una falla del filtro no debe dar 500.
+            registro.exception("El filtro de estabilidad falló")
+            return respuesta_puntos(None, 0.0, False, self._enlace.conectado())
+        if resultado.nueva:
+            self.ultima_letra = resultado.letra
+            await self._enviar_al_esp32(resultado.letra, confianza)
+        return respuesta_puntos(resultado.letra, confianza, resultado.estable, self._enlace.conectado())
+
+    async def _enviar_al_esp32(self, letra: str, confianza: float) -> None:
+        # Con límite de tiempo: un ESP32 lento no debe retrasar la respuesta a la
+        # web (que cancela el fetch a 1 s). Pendiente de acordar el valor con P4.
+        try:
+            await asyncio.wait_for(
+                self._enlace.enviar_letra(letra, confianza, ahora_ms()), timeout=LIMITE_ENVIO_ESP32_S
+            )
+        except asyncio.TimeoutError:
+            registro.warning("El envío de %r al ESP32 pasó de %.1f s", letra, LIMITE_ENVIO_ESP32_S)
+        except Exception:
+            registro.exception("No se pudo enviar la letra al ESP32")
+
+    def estado(self) -> dict:
+        return respuesta_estado(self._enlace.conectado(), self.ultima_letra, ahora_ms(), self.libreria)
+
+
+def crear_app(
+    reconocer: Reconocedor | None = None,
+    filtro: FiltroEstabilidad | None = None,
+    enlace: Enlace | None = None,
+    carpeta_web: Path = CARPETA_WEB,
+) -> Starlette:
+    libreria = "personalizada"
+    if reconocer is None:
+        modulo, libreria = cargar_modulo_reconocimiento()
+        reconocer = modulo.reconocer
+        if filtro is None and hasattr(modulo, "FiltroEstabilidad"):
+            filtro = modulo.FiltroEstabilidad()
+            registro.info("Se usa el filtro de estabilidad de la librería")
+    orquestador = Orquestador(reconocer, filtro or FiltroEstabilidad(), enlace or EnlaceNulo(), libreria)
+
+    async def recibir_puntos(request: Request) -> JSONResponse:
+        try:
+            datos = json.loads(await request.body())
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return JSONResponse({"error": "JSON inválido"}, status_code=400)
+        try:
+            solicitud = validar_solicitud_puntos(datos)
+        except ErrorContrato as error:
+            return JSONResponse({"error": str(error)}, status_code=422)
+        return JSONResponse(await orquestador.procesar(solicitud))
+
+    async def consultar_estado(request: Request) -> JSONResponse:
+        return JSONResponse(orquestador.estado())
+
+    # La API va en su propio Mount para que /api/* nunca caiga en los archivos web.
+    rutas = [
+        Mount(
+            "/api",
+            routes=[
+                Route("/landmarks", recibir_puntos, methods=["POST"]),
+                Route("/status", consultar_estado, methods=["GET"]),
+            ],
+        ),
+    ]
+    if carpeta_web.is_dir():
+        rutas.append(Mount("/", app=StaticFiles(directory=carpeta_web, html=True), name="web"))
+
+    app = Starlette(routes=rutas)
+    app.state.orquestador = orquestador
+    return app
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # 0.0.0.0 para que el ESP32 alcance el puerto 8000 desde la red local.
+    uvicorn.run(crear_app(), host="0.0.0.0", port=PUERTO)

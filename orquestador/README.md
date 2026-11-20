@@ -1,0 +1,101 @@
+# Web y orquestador (P2) · Lector de dactilología ASL
+
+Web v0.5 (captura, MediaPipe, envío y grabación de puntos) y orquestador v1.1
+(servidor en el puerto 8000 con el módulo de visión de P1 integrado). Los comandos se ejecutan desde la raíz del repositorio salvo que se indique otra carpeta.
+
+## Requisitos
+
+- Python **3.10 o superior** (probado con 3.11, 3.13 y 3.14).
+- Chrome o Edge. La cámara solo funciona en `localhost` o HTTPS.
+- Internet en la primera carga (MediaPipe y el modelo vienen del CDN).
+
+## Ejecutar
+
+```bash
+cd orquestador
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python app.py
+```
+
+Abrir **http://localhost:8000** y pulsar «Iniciar cámara».
+
+Al arrancar, la consola dice qué librería se usa:
+- `Librería de reconocimiento: adaptador_p1 (módulo de visión de P1)`: reconoce letras.
+- `No se pudo cargar el módulo de P1 (...)`: falta `models/` o falta instalar
+  `numpy`/`onnxruntime`. La web funciona, pero la letra se queda en «–».
+  También se ve en http://localhost:8000/api/status (campo `recognizer`).
+
+## Pruebas
+
+```bash
+cd orquestador && python -m unittest -v                     # 36 pruebas (11 usan el modelo real de P1)
+cd web && node --test pruebas.mjs                            # 8 pruebas
+python orquestador/enviar_puntos_prueba.py      # PR-02 sin cámara (servidor encendido)
+```
+
+## Grabar puntos para medir precisión (P1)
+
+En la web: escribir la letra esperada, pulsar «Grabar», hacer la seña y pulsar
+«Detener y descargar». Se descarga `puntos_<letra>_<fecha>.jsonl`, una línea por
+fotograma con mano:
+
+```json
+{"ts": 1760999999123, "handedness": "Right", "points": [{"x":0.41,"y":0.62,"z":-0.03}, "... 21"],
+ "label": "B", "mediapipeHandedness": "Left", "handednessScore": 0.97,
+ "mirroredInput": false, "source": "tasks-vision 0.10.14"}
+```
+
+Leerlo en Python:
+
+```python
+import json
+with open("puntos_B_....jsonl") as f:
+    for linea in f:
+        r = json.loads(linea)
+        puntos = [(p["x"], p["y"], p["z"]) for p in r["points"]]
+```
+
+## Integración
+
+### Módulo de visión de P1 (activo por defecto)
+
+No hay que configurar nada: `adaptador_p1.py` busca los archivos de P1 en `models/`
+(raíz del repositorio), luego en `orquestador/vision/`, o en la carpeta que indique la
+variable `CARPETA_VISION`. Para forzar otra librería: `RECONOCEDOR=nombre_modulo`.
+
+El adaptador:
+- traduce la mano del contrato (`Right`/`Left`) a la de P1 (`derecha`/`izquierda`);
+  cualquier otro valor da error en vez de tratarse como derecha en silencio;
+- pasa rutas absolutas a `mlp_asl.onnx` y `mlp_classes.json`;
+- usa el filtro de estabilidad de P1 (1.0 s y 5 fotogramas, umbral 0.8) con el `ts`
+  del mensaje como `ahora`;
+- al recibir «sin mano» llama a `reiniciar()` del filtro de P1. La web solo lo manda
+  tras 5 fotogramas seguidos sin mano (igual que `n_sin_mano` de P1);
+- si el reconocedor falla en un fotograma, lo pasa como fotograma malo (confianza 0),
+  no como «sin mano», para no reenviar la última letra;
+- si pasan más de 1 s entre mensajes (pestaña oculta, aviso perdido), reinicia el filtro;
+- carga el modelo al arrancar: si falta, el servidor usa el stub desde el inicio.
+
+El envío al ESP32 tiene un límite de 0.3 s para no retrasar la respuesta a la web
+(valor por acordar con P4).
+
+`test_integracion_p1.py` reproduce los CSV reales de `models/resultados/` por HTTP:
+el adaptador da exactamente lo mismo que llamar a P1 directo, una letra sostenida
+llega una sola vez al ESP32 y la doble letra funciona.
+
+### Servidor WebSocket de P4
+
+Su servidor implementa `conectado()` y `enviar_letra()` (ver `enlace_esp32.py`) y se
+pasa a `crear_app(enlace=...)`.
+
+## Propuesta de contrato v1.1 (pendiente de aprobar con P4)
+
+- Mensaje de «sin mano» por la misma ruta: `POST /api/landmarks` con
+  `{"ts": <ms>, "handedness": null, "points": []}`. La web lo manda una vez, tras
+  5 fotogramas seguidos sin mano; el orquestador reinicia el filtro.
+- Errores: 400 si el cuerpo no es JSON; 422 con `{"error": "..."}` si no cumple el contrato.
+- `handedness` es la mano real del usuario. Prueba R12 (P1, 2026-10-26): con el video
+  sin espejar, MediaPipe JS ya la da correcta, así que la web no la invierte.
+- `GET /api/status` agrega `recognizer`: la librería activa (`adaptador_p1` o
+  `reconocimiento_stub`), para notar si el módulo de P1 no se cargó.
