@@ -11,6 +11,8 @@
 #ifndef PUERTO_PANTALLA_H
 #define PUERTO_PANTALLA_H
 
+#include "autodiagnostico.h"
+
 class PuertoPantalla {
 public:
   virtual ~PuertoPantalla() = default;
@@ -23,6 +25,15 @@ public:
 
   /** Muestra una letra del MVP (RF08, PR-07). */
   virtual void mostrar_letra(char letra) = 0;
+
+  /**
+   * Comprueba que la pantalla este conectada y dibuja un patron de prueba.
+   * @return true si el dispositivo respondio.
+   */
+  virtual bool autoprueba() = 0;
+
+  /** Muestra el resumen del autodiagnostico mientras no haya ninguna letra. */
+  virtual void mostrar_autodiagnostico(const ResultadoAutodiagnostico& resultado) = 0;
 };
 
 #endif // PUERTO_PANTALLA_H

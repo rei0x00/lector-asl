@@ -23,10 +23,17 @@ public:
   bool iniciar() override;
   bool disponible() const override;
   void mostrar_letra(char letra) override;
+  bool autoprueba() override;
+  void mostrar_autodiagnostico(const ResultadoAutodiagnostico& resultado) override;
 
 private:
+  bool detectar_i2c();
+  void dibujar_linea(uint8_t y, const char* texto);
+
   Adafruit_SSD1306 oled_;
   bool disponible_ = false;
+  bool i2c_lista_ = false;
+  bool letra_mostrada_ = false;
 };
 
 #endif // PANTALLA_OLED_H

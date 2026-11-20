@@ -71,6 +71,35 @@ constexpr int AUDIO_SILENCIO_TONO_MS = 100;
 constexpr int AUDIO_SILENCIO_FINAL_MS = 150;
 constexpr uint32_t AUDIO_RAMPA_MUESTRAS = AUDIO_FRECUENCIA / 100;
 
+// ---------- Canal de salida de audio ----------
+/** Canal del MAX98357A por el que se reproduce el sonido. */
+enum class CanalAudio {
+  IZQUIERDO, /**< Solo en el canal izquierdo; el derecho queda en silencio. */
+  DERECHO,   /**< Solo en el canal derecho; el izquierdo queda en silencio. */
+  ESTEREO,   /**< La misma senal en los dos canales. */
+};
+
+/**
+ * Canal por el que reproduce el firmware. Debe coincidir con el cableado de la
+ * bocina: en modo 1+1 del MAX98357A la bocina izquierda usa la bornera L y
+ * la derecha la R.
+ */
+constexpr CanalAudio CANAL_AUDIO = CanalAudio::IZQUIERDO;
+
+// ---------- Autodiagnostico de arranque ----------
+/** Numero de pitidos que suenan al arrancar para confirmar la bocina. */
+constexpr int AUDIO_PITIDOS_PRUEBA = 3;
+/** Amplitud de los pitidos de autoprueba; mas alta que la de reproduccion normal. */
+constexpr int16_t AUDIO_AMPLITUD_PRUEBA = 12000;
+/** Frecuencia del primer pitido (La5). */
+constexpr float AUDIO_FRECUENCIA_PRUEBA = 880.0f;
+/** Cada pitido sube esta cantidad de Hz respecto del anterior. */
+constexpr float AUDIO_PASO_PRUEBA = 220.0f;
+/** Duracion de cada pitido, en milisegundos. */
+constexpr int AUDIO_DURACION_PITIDO_MS = 120;
+/** Pausa entre pitidos, en milisegundos. */
+constexpr int AUDIO_SILENCIO_PITIDO_MS = 90;
+
 // ---------- Cola de audio ----------
 constexpr size_t COLA_AUDIO_CAPACIDAD = 10;
 constexpr uint32_t COLA_AUDIO_PILA_BYTES = 8192;

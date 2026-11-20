@@ -15,6 +15,7 @@
 #include <cstdio>
 
 #include "adaptador_transporte.h"
+#include "autodiagnostico.h"
 #include "cola_audio.h"
 #include "comandos_serial.h"
 #include "protocolo.h"
@@ -115,6 +116,8 @@ void app_iniciar(PuertoPantalla& pantalla, PuertoAudio& audio) {
     registrar("cola de audio no disponible");
   }
 
+  autodiagnostico_ejecutar(pantalla, audio);
+
   comandos_serial_iniciar();
   transporte_iniciar();
 
@@ -126,7 +129,16 @@ void app_actualizar() {
   transporte_actualizar();
   transporte_reconectar();
 
+  // El resumen del autodiagnostico se completa con la red y el enlace en
+  // cuanto estan disponibles.
+  if (transporte_red_conectada()) {
+    autodiagnostico_wifi(true, transporte_ip_red());
+  }
+
   const bool conectado = transporte_conectado();
+  if (conectado) {
+    autodiagnostico_enlace(true);
+  }
   if (conectado && !ws_estaba_conectado) {
     hello_enviado = false;
   }

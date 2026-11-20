@@ -26,6 +26,12 @@ void transporte_actualizar();
 /** Indica si el ESP32-S3 tiene asociacion Wi-Fi activa. */
 bool transporte_red_conectada();
 
+/**
+ * Direccion IP del enlace Wi-Fi.
+ * @return Cadena con la IP o cadena vacia si todavia no hay asociacion.
+ */
+const char* transporte_ip_red();
+
 /** Indica si el WebSocket con el orquestador esta abierto. */
 bool transporte_conectado();
 

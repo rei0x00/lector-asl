@@ -18,6 +18,8 @@
 #include <WebSocketsClient.h>
 #include <WiFi.h>
 
+#include <cstdio>
+
 #include "configuracion.h"
 
 namespace {
@@ -90,6 +92,16 @@ void transporte_actualizar() {
 
 bool transporte_red_conectada() {
   return WiFi.status() == WL_CONNECTED;
+}
+
+const char* transporte_ip_red() {
+  static char ip[16] = {0};
+  if (WiFi.status() != WL_CONNECTED) {
+    ip[0] = '\0';
+    return ip;
+  }
+  snprintf(ip, sizeof(ip), "%s", WiFi.localIP().toString().c_str());
+  return ip;
 }
 
 bool transporte_conectado() {
