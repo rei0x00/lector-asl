@@ -17,7 +17,7 @@ flowchart LR
     A[Cámara web] --> B["JavaScript + MediaPipe<br/>(21 puntos clave en el navegador)"]
     B -->|"HTTP POST /api/landmarks"| C[Orquestador Python<br/>puerto 8000]
     C --> D["Reglas geométricas +<br/>filtro de estabilidad"]
-    D -->|WebSocket letter| E[ESP32-S3]
+    D -->|"WebSocket /ws: letter"| E[ESP32-S3]
     E --> F[Pantalla OLED]
     E --> G[Bocina]
 ```

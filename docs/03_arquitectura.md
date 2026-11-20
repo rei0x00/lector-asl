@@ -31,7 +31,7 @@ flowchart LR
         ESP[ESP32-S3<br/>cliente WebSocket] --> OLED[Pantalla OLED]
         ESP --> Boc[Bocina]
     end
-    Orq -- "WebSocket<br/>letter / ping" --> ESP
+    Orq -- "WebSocket /ws<br/>letter / ping" --> ESP
     ESP -.->|Wi-Fi red local| Orq
 ```
 
@@ -57,7 +57,11 @@ flowchart LR
 
 `letter` es `null` mientras no exista una letra estable.
 
-### WebSocket (ESP32 ↔ orquestador, puerto 8000)
+### WebSocket (ESP32 ↔ orquestador, `ws://<host>:8000/ws`)
+
+El orquestador sirve la ruta `/ws` en el mismo puerto 8000 que la web y la API
+HTTP. El ESP32-S3 se conecta allí como cliente; la ruta HTTP `/ws` responde 200
+a la sonda que hace arduinoWebSockets antes del handshake.
 
 | Mensaje | Dirección | Payload |
 | --- | --- | --- |
@@ -67,7 +71,7 @@ flowchart LR
 | `pong` | ESP32 → orquestador | `{ "type": "pong", "ts": <ms> }` |
 | `error` | orquestador → ESP32 | `{ "type": "error", "reason": "invalid_json" }` |
 
-**Reglas:** la letra solo se envía cuando supera el filtro de estabilidad (RF06); el ESP32 descarta JSON inválido o letras desconocidas y continúa funcionando (PR-13).
+**Reglas:** la letra solo se envía cuando supera el filtro de estabilidad (RF06); el ESP32 descarta JSON inválido o letras desconocidas y continúa funcionando (PR-13). El enlace solo se considera conectado tras el `hello` con `role: "esp32"`; el orquestador envía `ping` cada 2 s y cierra la conexión si no recibe `pong` en 3 s, para que el firmware reconecte en menos de 5 s (RNF04). Solo se atiende un ESP32 a la vez.
 
 ## Flujo de interacción general
 

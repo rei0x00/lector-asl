@@ -4,6 +4,10 @@ Sustituto del orquestador durante el Sprint 1. Permite validar el contrato de
 mensajes JSON v1.0 (`docs/03_arquitectura.md`) con el ESP32-S3 o su simulador
 antes de que exista el orquestador real.
 
+**Nota:** el orquestador real ya sirve el contrato por WebSocket en `ws://<host>:8000/ws`.
+Este servidor se conserva como herramienta aislada para probar el firmware sin
+levantar la web ni el reconocedor; no sustituye al orquestador en la integración.
+
 Escucha en el **puerto 8000** (RF07) y, por defecto, en todas las interfaces
 (`0.0.0.0`) para que el ESP32-S3 pueda conectarse desde la red local.
 

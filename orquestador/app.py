@@ -6,6 +6,7 @@ Rutas:
                          el contrato v1.0. También acepta el mensaje de
                          «sin mano» propuesto para v1.1.
     GET  /api/status     estado del ESP32 y última letra estable.
+    WS   /ws             enlace con el ESP32 (hello/letter/ping/pong).
     /                    sirve la aplicación web (mismo origen, sin CORS).
 
 Requiere Python 3.10 o superior (probado con 3.11, 3.13 y 3.14).
@@ -28,12 +29,12 @@ from typing import Callable
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse
-from starlette.routing import Mount, Route
+from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from contrato import ErrorContrato, respuesta_estado, respuesta_puntos, validar_solicitud_puntos
-from enlace_esp32 import Enlace, EnlaceNulo
+from enlace_esp32 import Enlace, EnlaceWebSocket
 from estabilidad_provisional import FiltroEstabilidad
 
 PUERTO = 8000
@@ -149,7 +150,8 @@ def crear_app(
         if filtro is None and hasattr(modulo, "FiltroEstabilidad"):
             filtro = modulo.FiltroEstabilidad()
             registro.info("Se usa el filtro de estabilidad de la librería")
-    orquestador = Orquestador(reconocer, filtro or FiltroEstabilidad(), enlace or EnlaceNulo(), libreria)
+    enlace = enlace or EnlaceWebSocket()
+    orquestador = Orquestador(reconocer, filtro or FiltroEstabilidad(), enlace, libreria)
 
     async def recibir_puntos(request: Request) -> JSONResponse:
         try:
@@ -165,6 +167,11 @@ def crear_app(
     async def consultar_estado(request: Request) -> JSONResponse:
         return JSONResponse(orquestador.estado())
 
+    async def sonda_ws(request: Request) -> PlainTextResponse:
+        # arduinoWebSockets abre una sonda HTTP sin Upgrade antes del handshake
+        # (y al reconectar). Se responde 200 para que el firmware no aborte.
+        return PlainTextResponse("ASL\n")
+
     # La API va en su propio Mount para que /api/* nunca caiga en los archivos web.
     rutas = [
         Mount(
@@ -174,12 +181,17 @@ def crear_app(
                 Route("/status", consultar_estado, methods=["GET"]),
             ],
         ),
+        Route("/ws", sonda_ws),
     ]
+    # Los enlaces personalizados de las pruebas no tienen por qué servir la ruta.
+    if hasattr(enlace, "manejar"):
+        rutas.append(WebSocketRoute("/ws", enlace.manejar))
     if carpeta_web.is_dir():
         rutas.append(Mount("/", app=StaticFiles(directory=carpeta_web, html=True), name="web"))
 
     app = Starlette(routes=rutas)
     app.state.orquestador = orquestador
+    app.state.enlace = enlace
     return app
 
 

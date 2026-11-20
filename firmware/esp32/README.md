@@ -1,8 +1,9 @@
 # Firmware ESP32-S3
 
 Cliente WebSocket del lector de dactilologia ASL. Recibe letras del orquestador
-por el puerto 8000, las muestra en una OLED SSD1306 y las reproduce en una
-bocina mediante I2S y un MAX98357A (RF07, RF08, PR-07, PR-13).
+en `ws://<ORQUESTADOR_HOST>:8000/ws`, las muestra en una OLED SSD1306 y las
+reproduce en una bocina mediante I2S y un MAX98357A (RF07, RF08, PR-07, PR-13).
+La ruta `/ws` se define en `lib/configuracion/configuracion.h`.
 
 ## Conexiones
 

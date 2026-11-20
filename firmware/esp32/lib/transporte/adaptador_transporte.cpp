@@ -79,7 +79,7 @@ void asegurar_red() {
 void transporte_iniciar() {
   registrar("Iniciando transporte Wi-Fi + WebSocket");
   asegurar_red();
-  cliente.begin(configuracion::HOST_ORQUESTADOR, configuracion::PUERTO_ORQUESTADOR, "/");
+  cliente.begin(configuracion::HOST_ORQUESTADOR, configuracion::PUERTO_ORQUESTADOR, configuracion::RUTA_WS);
   cliente.onEvent(al_evento);
   cliente.setReconnectInterval(configuracion::RECONEXION_BASE_MS);
   lineas_pendientes.reserve(configuracion::MAX_LINEA);
@@ -146,6 +146,6 @@ void transporte_reconectar() {
     return;
   }
   cliente.disconnect();
-  cliente.begin(configuracion::HOST_ORQUESTADOR, configuracion::PUERTO_ORQUESTADOR, "/");
+  cliente.begin(configuracion::HOST_ORQUESTADOR, configuracion::PUERTO_ORQUESTADOR, configuracion::RUTA_WS);
   registrar("Reintentando WebSocket");
 }

@@ -29,7 +29,8 @@ Al arrancar, la consola dice qué librería se usa:
 ## Pruebas
 
 ```bash
-cd orquestador && python -m unittest -v                     # 36 pruebas (11 usan el modelo real de P1)
+cd orquestador && python -m unittest -v                     # 44 pruebas (8 del enlace WS y 11 con el modelo real de P1)
+python -m unittest test_enlace_esp32 -v                     # solo el enlace WebSocket, sin hardware
 cd web && node --test pruebas.mjs                            # 8 pruebas
 python orquestador/enviar_puntos_prueba.py      # PR-02 sin cámara (servidor encendido)
 ```
@@ -84,10 +85,39 @@ El envío al ESP32 tiene un límite de 0.3 s para no retrasar la respuesta a la 
 el adaptador da exactamente lo mismo que llamar a P1 directo, una letra sostenida
 llega una sola vez al ESP32 y la doble letra funciona.
 
-### Servidor WebSocket de P4
+### Enlace WebSocket con el ESP32 (P4)
 
-Su servidor implementa `conectado()` y `enviar_letra()` (ver `enlace_esp32.py`) y se
-pasa a `crear_app(enlace=...)`.
+`app.py` levanta HTTP y WebSocket en el **mismo puerto 8000**:
+
+| Ruta | Uso |
+| --- | --- |
+| `POST /api/landmarks` | puntos de la web (contrato HTTP v1.0) |
+| `GET /api/status` | estado del ESP32 (`esp32`) y última letra estable |
+| `WS /ws` | enlace con el ESP32: `hello`, `letter`, `ping`, `pong`, `error` |
+
+`enlace_esp32.py` implementa `Enlace` (`conectado()`, `enviar_letra()`) y el
+latido: `ping` cada 2 s, cierre del enlace si no llega `pong` en 3 s (RNF04).
+El estado del ESP32 solo pasa a `connected` después del `hello` válido.
+
+El firmware se conecta a `ws://<ORQUESTADOR_HOST>:8000/ws` (ruta definida en
+`firmware/esp32/lib/configuracion/configuracion.h`). `GET /ws` responde 200 a la
+sonda HTTP de arduinoWebSockets.
+
+#### Simulador del ESP32 (sin placa)
+
+Con el orquestador en marcha, en otra terminal:
+
+```bash
+python simulador_esp32.py                       # ws://127.0.0.1:8000/ws
+python simulador_esp32.py --host 192.168.1.50   # ESP32 en otra máquina
+python simulador_esp32.py --duracion 60 --verbose
+```
+
+Manda el `hello`, responde los `pong` e imprime cada `letter` que recibe.
+Debe verse `{"esp32":"connected",...}` en `/api/status` mientras está activo.
+
+También queda disponible `firmware/servidor_pruebas/servidor_ws.py` como
+herramienta aislada para probar el firmware sin el orquestador.
 
 ## Propuesta de contrato v1.1 (pendiente de aprobar con P4)
 
