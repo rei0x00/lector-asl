@@ -1,6 +1,7 @@
-; Plantilla de credenciales locales para PlatformIO.
-; Copiala a platformio_override.ini (ignorado por git) o exporta estas
-; variables de entorno antes de compilar:
+; Plantilla de credenciales locales para PlatformIO (alternativa al .env).
+; Copiala a platformio_override.ini (ignorado por git). La forma recomendada
+; es usar el .env de la raíz, que cargar_env.py convierte en build_flags.
+; Tambien puedes exportar estas variables antes de compilar:
 ;
 ;   export WIFI_SSID="mi-red"
 ;   export WIFI_PASS="mi-clave"

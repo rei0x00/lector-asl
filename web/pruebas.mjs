@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   aJsonLines,
+  aplicarConfiguracion,
   construirSinMano,
   construirSolicitud,
   corregirMano,
@@ -13,6 +14,41 @@ import {
 } from "./contrato.js";
 
 const puntos = Array.from({ length: NUM_PUNTOS }, (_, i) => ({ x: i / 21, y: 0.5, z: -0.01, visibility: 0 }));
+
+test("la configuración remota sin apiBase no sobrescribe las URLs inferidas", () => {
+  const config = {
+    apiBase: "http://localhost:8000",
+    urlPuntos: "http://localhost:8000/api/landmarks",
+    urlEstado: "http://localhost:8000/api/status",
+    intervaloEstadoMs: 1000,
+    limiteEnvioMs: 1000,
+  };
+  const remota = {
+    apiBase: "",
+    urlPuntos: "/api/landmarks",
+    urlEstado: "/api/status",
+    intervaloEstadoMs: 500,
+    limiteEnvioMs: 2000,
+  };
+  const resultado = aplicarConfiguracion(config, remota);
+  assert.equal(resultado.urlPuntos, "http://localhost:8000/api/landmarks");
+  assert.equal(resultado.urlEstado, "http://localhost:8000/api/status");
+  assert.equal(resultado.intervaloEstadoMs, 500);
+  assert.equal(resultado.limiteEnvioMs, 2000);
+});
+
+test("la configuración remota con apiBase explícito sí reemplaza las URLs", () => {
+  const config = { urlPuntos: "http://localhost:8000/api/landmarks", intervaloEstadoMs: 1000 };
+  const remota = {
+    apiBase: "http://192.168.1.50:8000",
+    urlPuntos: "http://192.168.1.50:8000/api/landmarks",
+    intervaloEstadoMs: 750,
+  };
+  const resultado = aplicarConfiguracion(config, remota);
+  assert.equal(resultado.apiBase, "http://192.168.1.50:8000");
+  assert.equal(resultado.urlPuntos, "http://192.168.1.50:8000/api/landmarks");
+  assert.equal(resultado.intervaloEstadoMs, 750);
+});
 
 test("construye la solicitud con el formato del contrato v1.0", () => {
   const s = construirSolicitud(puntos, "Right", 1700000000123.4);

@@ -6,9 +6,12 @@ Rutas:
                          el contrato v1.0. También acepta el mensaje de
                          «sin mano» propuesto para v1.1.
     GET  /api/status     estado del ESP32 y última letra estable.
+    GET  /api/config     configuración pública de la web (JSON, con CORS opcional).
     WS   /ws             enlace con el ESP32 (hello/letter/ping/pong).
+    GET  /config.js      configuración pública de la web (desde .env).
     /                    sirve la aplicación web (mismo origen, sin CORS).
 
+La configuración se lee del .env de la raíz del repositorio (ver .env.example).
 Requiere Python 3.10 o superior (probado con 3.11, 3.13 y 3.14).
 Ejecutar desde la carpeta orquestador/:
     pip install -r requirements.txt
@@ -27,21 +30,58 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from dotenv import load_dotenv
 from starlette.applications import Starlette
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from contrato import ErrorContrato, respuesta_estado, respuesta_puntos, validar_solicitud_puntos
-from enlace_esp32 import Enlace, EnlaceWebSocket
+from enlace_esp32 import INTERVALO_PING_S, TIMEOUT_PONG_S, Enlace, EnlaceWebSocket
 from estabilidad_provisional import FiltroEstabilidad
 
-PUERTO = 8000
-LIMITE_ENVIO_ESP32_S = 0.3
-CARPETA_WEB = Path(__file__).resolve().parent.parent / "web"
+RAIZ = Path(__file__).resolve().parent.parent
+# Un único .env en la raíz configura los tres componentes. El .env local del
+# orquestador, si existe, se carga después sin sobrescribir el anterior.
+load_dotenv(RAIZ / ".env")
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 registro = logging.getLogger("orquestador")
+
+
+def variable_entera(nombre: str, defecto: int) -> int:
+    try:
+        return int(os.environ.get(nombre, defecto))
+    except ValueError:
+        registro.warning("%s no es un entero; se usa %d", nombre, defecto)
+        return defecto
+
+
+def variable_flotante(nombre: str, defecto: float) -> float:
+    try:
+        return float(os.environ.get(nombre, defecto))
+    except ValueError:
+        registro.warning("%s no es un número; se usa %s", nombre, defecto)
+        return defecto
+
+
+def configuracion_web() -> dict:
+    """Variables públicas que la web recibe en `GET /config.js`."""
+    base = os.environ.get("WEB_API_BASE", "").strip().rstrip("/")
+    return {
+        "apiBase": base,
+        "urlPuntos": f"{base}/api/landmarks" if base else "/api/landmarks",
+        "urlEstado": f"{base}/api/status" if base else "/api/status",
+        "intervaloEstadoMs": variable_entera("WEB_INTERVALO_ESTADO_MS", 1000),
+        "limiteEnvioMs": variable_entera("WEB_LIMITE_ENVIO_MS", 1000),
+    }
+
+
+PUERTO = variable_entera("ORQUESTADOR_PUERTO", 8000)
+LIMITE_ENVIO_ESP32_S = 0.3
+CARPETA_WEB = RAIZ / "web"
 
 Reconocedor = Callable[[list[tuple[float, float, float]], str], tuple[str | None, float]]
 
@@ -150,7 +190,10 @@ def crear_app(
         if filtro is None and hasattr(modulo, "FiltroEstabilidad"):
             filtro = modulo.FiltroEstabilidad()
             registro.info("Se usa el filtro de estabilidad de la librería")
-    enlace = enlace or EnlaceWebSocket()
+    enlace = enlace or EnlaceWebSocket(
+        intervalo_ping_s=variable_flotante("ESP32_INTERVALO_PING_S", INTERVALO_PING_S),
+        timeout_pong_s=variable_flotante("ESP32_TIMEOUT_PONG_S", TIMEOUT_PONG_S),
+    )
     orquestador = Orquestador(reconocer, filtro or FiltroEstabilidad(), enlace, libreria)
 
     async def recibir_puntos(request: Request) -> JSONResponse:
@@ -167,10 +210,19 @@ def crear_app(
     async def consultar_estado(request: Request) -> JSONResponse:
         return JSONResponse(orquestador.estado())
 
+    async def configuracion_json(request: Request) -> JSONResponse:
+        # Igual que /config.js, pero en JSON para la web servida en otro origen.
+        return JSONResponse(configuracion_web())
+
     async def sonda_ws(request: Request) -> PlainTextResponse:
         # arduinoWebSockets abre una sonda HTTP sin Upgrade antes del handshake
         # (y al reconectar). Se responde 200 para que el firmware no aborte.
         return PlainTextResponse("ASL\n")
+
+    async def configuracion_js(request: Request) -> Response:
+        # La web es estática: el orquestador le inyecta aquí su configuración.
+        texto = f"window.ASL_CONFIG = {json.dumps(configuracion_web())};\n"
+        return Response(texto, media_type="application/javascript")
 
     # La API va en su propio Mount para que /api/* nunca caiga en los archivos web.
     rutas = [
@@ -179,9 +231,11 @@ def crear_app(
             routes=[
                 Route("/landmarks", recibir_puntos, methods=["POST"]),
                 Route("/status", consultar_estado, methods=["GET"]),
+                Route("/config", configuracion_json, methods=["GET"]),
             ],
         ),
         Route("/ws", sonda_ws),
+        Route("/config.js", configuracion_js),
     ]
     # Los enlaces personalizados de las pruebas no tienen por qué servir la ruta.
     if hasattr(enlace, "manejar"):
@@ -190,6 +244,18 @@ def crear_app(
         rutas.append(Mount("/", app=StaticFiles(directory=carpeta_web, html=True), name="web"))
 
     app = Starlette(routes=rutas)
+    origenes = [origen.strip() for origen in os.environ.get("WEB_ORIGINES", "").split(",") if origen.strip()]
+    # Sin WEB_ORIGINES se permite cualquier origen: así funciona la web servida
+    # con npx serve/Live Server en cualquier puerto. Si se define la variable,
+    # se restringe exactamente a esa lista.
+    if not origenes:
+        origenes = ["*"]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origenes,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type"],
+    )
     app.state.orquestador = orquestador
     app.state.enlace = enlace
     return app
@@ -199,5 +265,6 @@ if __name__ == "__main__":
     import uvicorn
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    # 0.0.0.0 para que el ESP32 alcance el puerto 8000 desde la red local.
-    uvicorn.run(crear_app(), host="0.0.0.0", port=PUERTO)
+    # ORQUESTADOR_BIND=0.0.0.0 por defecto para que el ESP32 alcance el puerto
+    # desde la red local. Ambos valores se leen del .env.
+    uvicorn.run(crear_app(), host=os.environ.get("ORQUESTADOR_BIND", "0.0.0.0"), port=PUERTO)

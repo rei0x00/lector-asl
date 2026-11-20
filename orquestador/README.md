@@ -12,11 +12,18 @@ Web v0.5 (captura, MediaPipe, envío y grabación de puntos) y orquestador v1.1
 ## Ejecutar
 
 ```bash
+cp .env.example .env               # desde la raíz: editar si hace falta
 cd orquestador
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python app.py
 ```
+
+El orquestador lee `.env` de la raíz (y `orquestador/.env` si existe). De ahí
+sale el puerto (`ORQUESTADOR_PUERTO`), la interfaz (`ORQUESTADOR_BIND`), el
+módulo de visión (`RECONOCEDOR`, `CARPETA_VISION`), el latido del ESP32
+(`ESP32_INTERVALO_PING_S`, `ESP32_TIMEOUT_PONG_S`) y la configuración pública
+de la web (`WEB_*`, servida en `GET /config.js`).
 
 Abrir **http://localhost:8000** y pulsar «Iniciar cámara».
 
@@ -29,8 +36,8 @@ Al arrancar, la consola dice qué librería se usa:
 ## Pruebas
 
 ```bash
-cd orquestador && python -m unittest -v                     # 44 pruebas (8 del enlace WS y 11 con el modelo real de P1)
-python -m unittest test_enlace_esp32 -v                     # solo el enlace WebSocket, sin hardware
+cd orquestador && python -m unittest -v                     # 48 pruebas (8 de enlace WS, 4 de .env y 11 con el modelo real de P1)
+python -m unittest test_enlace_esp32 test_config_env -v     # solo enlace WS y configuración, sin hardware
 cd web && node --test pruebas.mjs                            # 8 pruebas
 python orquestador/enviar_puntos_prueba.py      # PR-02 sin cámara (servidor encendido)
 ```
@@ -93,7 +100,15 @@ llega una sola vez al ESP32 y la doble letra funciona.
 | --- | --- |
 | `POST /api/landmarks` | puntos de la web (contrato HTTP v1.0) |
 | `GET /api/status` | estado del ESP32 (`esp32`) y última letra estable |
+| `GET /api/config` | configuración pública de la web en JSON (para otro origen) |
+| `GET /config.js` | la misma configuración como script para la web en mismo origen |
 | `WS /ws` | enlace con el ESP32: `hello`, `letter`, `ping`, `pong`, `error` |
+
+La web consulta `/api/status` desde que carga la página, sin esperar a pulsar
+«Iniciar cámara». CORS está habilitado para cualquier origen mientras
+`WEB_ORIGINES` esté vacío (ideal para `npx serve`/Live Server); si se define,
+solo se aceptan esos orígenes. `WEB_API_BASE` sirve cuando el backend está en
+otra IP. Ver `web/README.md`.
 
 `enlace_esp32.py` implementa `Enlace` (`conectado()`, `enviar_letra()`) y el
 latido: `ping` cada 2 s, cierre del enlace si no llega `pong` en 3 s (RNF04).

@@ -10,6 +10,7 @@ import {
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 import {
   aJsonLines,
+  aplicarConfiguracion,
   construirSinMano,
   construirSolicitud,
   corregirMano,
@@ -17,6 +18,17 @@ import {
   MedidorTasa,
   nombreArchivoGrabacion,
 } from "./contrato.js";
+
+// Si la web se sirve en otro puerto (p. ej. Live Server), se asume que el
+// orquestador está en el mismo host y puerto 8000. /config.js y /api/config
+// pueden sobrescribirlo con WEB_API_BASE del .env.
+const ORIGEN_BACKEND =
+  window.ASL_CONFIG?.apiBase ??
+  (window.location.protocol === "file:"
+    ? "http://localhost:8000"
+    : window.location.port && window.location.port !== "8000"
+      ? `${window.location.protocol}//${window.location.hostname}:8000`
+      : "");
 
 const CONFIG = {
   wasm: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm",
@@ -28,10 +40,13 @@ const CONFIG = {
   // Prueba R12 (P1, 2026-10-26): con el video sin espejar, MediaPipe JS ya etiqueta
   // la mano real del usuario (derecha → "Right" 0.99, izquierda → "Left" 0.97). No invertir.
   invertirEtiquetaMano: false,
-  urlPuntos: "/api/landmarks",
-  urlEstado: "/api/status",
-  intervaloEstadoMs: 1000,
-  limiteEnvioMs: 1000,
+  // El orquestador inyecta /config.js desde el .env; si no está disponible se
+  // usa el origen inferido arriba (mismo origen o :8000).
+  apiBase: ORIGEN_BACKEND,
+  urlPuntos: window.ASL_CONFIG?.urlPuntos ?? `${ORIGEN_BACKEND}/api/landmarks`,
+  urlEstado: window.ASL_CONFIG?.urlEstado ?? `${ORIGEN_BACKEND}/api/status`,
+  intervaloEstadoMs: window.ASL_CONFIG?.intervaloEstadoMs ?? 1000,
+  limiteEnvioMs: window.ASL_CONFIG?.limiteEnvioMs ?? 1000,
   intervaloPanelMs: 250,
   // Fotogramas seguidos sin mano antes de avisar «sin mano» al orquestador.
   // Igual que n_sin_mano del filtro de P1: un parpadeo de MediaPipe no cuenta.
@@ -70,12 +85,36 @@ $("chkEspejo").addEventListener("change", (e) => {
 });
 $("lienzo").classList.toggle("espejo", $("chkEspejo").checked);
 
-if (!window.isSecureContext) {
+if (window.location.protocol === "file:") {
+  mostrarMensaje(
+    "Abre la web desde http://localhost:8000 (o con un servidor HTTP): file:// no permite módulos ES ni peticiones al backend.",
+    true,
+  );
+} else if (!window.isSecureContext) {
   mostrarMensaje(
     "Abre la página desde http://localhost:8000: el navegador solo permite la cámara en localhost o HTTPS.",
     true,
   );
 }
+
+// El estado del orquestador/ESP32 se consulta desde el primer momento, sin
+// esperar a que arranque la cámara. Primero se intenta /api/config para
+// soportar la web servida en otro origen (con WEB_ORIGINES y CORS).
+async function cargarConfiguracionRemota() {
+  try {
+    const respuesta = await fetch(`${ORIGEN_BACKEND}/api/config`, {
+      signal: AbortSignal.timeout(CONFIG.limiteEnvioMs),
+    });
+    if (respuesta.ok) Object.assign(CONFIG, aplicarConfiguracion(CONFIG, await respuesta.json()));
+  } catch (error) {
+    console.warn(`No se pudo cargar ${ORIGEN_BACKEND}/api/config:`, error);
+  }
+}
+
+cargarConfiguracionRemota().finally(() => {
+  consultarEstado();
+  setInterval(consultarEstado, CONFIG.intervaloEstadoMs);
+});
 
 async function iniciar() {
   $("btnIniciar").disabled = true;
@@ -87,8 +126,6 @@ async function iniciar() {
     mostrarMensaje("");
     $("sinVideo").hidden = true;
     $("btnGrabar").disabled = false;
-    consultarEstado();
-    setInterval(consultarEstado, CONFIG.intervaloEstadoMs);
     requestAnimationFrame(bucle);
   } catch (error) {
     console.error(error);
@@ -231,6 +268,7 @@ async function enviar(cuerpo) {
     marcarInsignia("orquestador", true);
   } catch (error) {
     marcarInsignia("orquestador", false);
+    console.warn(`Fallo al enviar a ${CONFIG.urlPuntos}:`, error);
   } finally {
     envioEnCurso = false;
     if (sinManoPendiente) {
@@ -249,9 +287,22 @@ async function consultarEstado() {
     marcarInsignia("orquestador", true);
     marcarInsignia("esp32", estado.esp32 === "connected");
     $("ultimaLetra").textContent = estado.lastLetter ?? "–";
+    if (
+      detector === null &&
+      ($("mensaje").textContent || "").startsWith("Sin conexión con el orquestador")
+    ) {
+      mostrarMensaje("");
+    }
   } catch (error) {
     marcarInsignia("orquestador", false);
     marcarInsignia("esp32", null);
+    const detalle = error?.message ?? error;
+    console.warn(`No se pudo consultar ${CONFIG.urlEstado}:`, detalle);
+    // Antes de iniciar la cámara este es el único aviso visible; después no se
+    // pisa el mensaje de la detección en vivo.
+    if (detector === null && window.location.protocol !== "file:") {
+      mostrarMensaje(`Sin conexión con el orquestador (${CONFIG.urlEstado}): ${detalle}`, true);
+    }
   }
 }
 

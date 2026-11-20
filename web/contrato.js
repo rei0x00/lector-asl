@@ -63,6 +63,27 @@ export function construirSinMano(ts) {
   return { ts: Math.round(ts), handedness: null, points: [] };
 }
 
+/**
+ * Incorpora la configuración remota sin destruir las URLs absolutas inferidas.
+ *
+ * `/api/config` devuelve rutas relativas cuando no hay `WEB_API_BASE` (caso
+ * normal de mismo origen). Si la web se sirve en otro puerto, esas rutas
+ * relativas apuntarían a ese puerto y no al orquestador: por eso solo se
+ * reemplazan las URLs cuando el backend envía un `apiBase` explícito.
+ */
+export function aplicarConfiguracion(config, datos) {
+  if (!datos || typeof datos !== "object") return { ...config };
+  const resultado = { ...config };
+  if (Number.isFinite(datos.intervaloEstadoMs)) resultado.intervaloEstadoMs = datos.intervaloEstadoMs;
+  if (Number.isFinite(datos.limiteEnvioMs)) resultado.limiteEnvioMs = datos.limiteEnvioMs;
+  if (typeof datos.apiBase === "string" && datos.apiBase) {
+    resultado.apiBase = datos.apiBase;
+    if (typeof datos.urlPuntos === "string") resultado.urlPuntos = datos.urlPuntos;
+    if (typeof datos.urlEstado === "string") resultado.urlEstado = datos.urlEstado;
+  }
+  return resultado;
+}
+
 /** Une los registros grabados en formato JSON Lines (un objeto por línea). */
 export function aJsonLines(registros) {
   return registros.map((r) => JSON.stringify(r)).join("\n") + (registros.length ? "\n" : "");

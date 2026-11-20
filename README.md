@@ -10,6 +10,39 @@ El producto mínimo viable (MVP) reconoce **deletreo** (letras sueltas) del alfa
 - **Fuera de alcance:** letras con movimiento (J y Z), reconocimiento de palabras o frases, múltiples lenguas de señas y entrenamiento de modelos (los modelos preentrenados son solo contingencia).
 - **Ciclo de vida:** 3 sprints de 2 semanas (6 semanas en total), con Scrum.
 
+## Configuración (.env)
+
+Un único archivo `.env` en la raíz configura los tres componentes:
+
+```bash
+cp .env.example .env   # editar WIFI_SSID, WIFI_PASS y ORQUESTADOR_HOST
+```
+
+| Variable | Componente | Uso |
+| --- | --- | --- |
+| `ORQUESTADOR_BIND`, `ORQUESTADOR_PUERTO` | orquestador / ESP32 | Interfaz y puerto del servidor HTTP + WebSocket. |
+| `RECONOCEDOR`, `CARPETA_VISION` | orquestador | Librería de visión y carpeta de modelos de P1. |
+| `ESP32_INTERVALO_PING_S`, `ESP32_TIMEOUT_PONG_S` | orquestador | Latido y detección de caídas del ESP32. |
+| `WEB_API_BASE`, `WEB_INTERVALO_ESTADO_MS`, `WEB_LIMITE_ENVIO_MS` | web | URLs y tiempos; el orquestador los inyecta en `GET /config.js` y `GET /api/config`. |
+| `WEB_ORIGINES` | orquestador | Orígenes permitidos por CORS si la web se sirve en otro puerto (p. ej. `http://localhost:5500`). |
+| `WIFI_SSID`, `WIFI_PASS` | ESP32 | Credenciales Wi-Fi. |
+| `ORQUESTADOR_HOST`, `RUTA_WS` | ESP32 | IP del PC y ruta WebSocket (`/ws`). |
+
+La web consulta `GET /api/status` **desde que carga la página**, sin esperar a
+pulsar «Iniciar cámara», y toma sus URLs de `GET /config.js` o `GET /api/config`.
+El orquestador habilita CORS para cualquier origen mientras `WEB_ORIGINES` esté
+vacío, así que `npx serve .` desde `web/` funciona sin configurar nada. Si el
+backend está en otra IP, pon `WEB_API_BASE=http://<IP>:8000`. Para restringir
+quién puede llamar a la API, define `WEB_ORIGINES` con la lista de orígenes.
+
+**No abras `web/index.html` con doble clic (`file://`)**: el navegador bloquea
+los módulos ES y los `fetch` en ese esquema. Usa siempre un servidor HTTP
+(`http://localhost:8000`, `npx serve .` o Live Server).
+
+`.env` está ignorado por git. También hay ejemplos por componente
+(`orquestador/.env.example`, `web/.env.example`, `firmware/esp32/.env.example`).
+Las variables de entorno del sistema tienen prioridad sobre el archivo.
+
 ## Arquitectura
 
 ```mermaid

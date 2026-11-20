@@ -70,14 +70,19 @@ pio run -e esp32-s3-devkitc-1
 pio run -e esp32-s3-devkitc-1-dev
 ```
 
-Las credenciales se pasan por variables de entorno o con
-`platformio_override.ini`:
+Las credenciales se leen del `.env` de la raíz del repositorio (o de
+`firmware/esp32/.env`) gracias a `cargar_env.py`, que se ejecuta antes de
+compilar:
 
 ```bash
-export WIFI_SSID="mi-red"
-export WIFI_PASS="mi-clave"
-export ORQUESTADOR_HOST="192.168.1.50"
+cp .env.example .env             # desde la raíz
+# editar WIFI_SSID, WIFI_PASS y ORQUESTADOR_HOST
+pio run -e esp32-s3-devkitc-1
 ```
+
+También se pueden exportar variables en la shell; tienen prioridad sobre el
+`.env`. Si se prefiere, se sigue admitiendo `platformio_override.ini` (ver
+`platformio_override.ini.example`).
 
 ## Carga en el ESP32-S3
 

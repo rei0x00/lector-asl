@@ -42,8 +42,12 @@ constexpr uint16_t PUERTO_ORQUESTADOR = ORQUESTADOR_PUERTO;
 constexpr uint16_t PUERTO_ORQUESTADOR = 8000;
 #endif
 
-/** Ruta WebSocket del orquestador (docs/03_arquitectura.md). */
+/** Ruta WebSocket del orquestador (docs/03_arquitectura.md, inyectada por .env). */
+#ifdef WS_RUTA
+constexpr const char* RUTA_WS = WS_RUTA;
+#else
 constexpr const char* RUTA_WS = "/ws";
+#endif
 
 /** Reintento de reconexion: arranca en 500 ms y se acota a 4 s (< 5 s). */
 constexpr unsigned long RECONEXION_BASE_MS = 500;
