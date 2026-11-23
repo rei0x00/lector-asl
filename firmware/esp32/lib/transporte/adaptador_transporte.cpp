@@ -107,10 +107,17 @@ void transporte_iniciar() {
   cliente.begin(configuracion::HOST_ORQUESTADOR, configuracion::PUERTO_ORQUESTADOR, configuracion::RUTA_WS);
   cliente.onEvent(al_evento);
   cliente.setReconnectInterval(configuracion::RECONEXION_BASE_MS);
+  // Da margen a la primera asociacion Wi-Fi antes de que el reintento actue.
+  ultimo_intento_ms = millis();
 }
 
 void transporte_actualizar() {
   asegurar_red();
+  // Sin Wi-Fi no tiene sentido que la biblioteca intente conectar el socket:
+  // su connect() es bloqueante (WEBSOCKETS_TCP_TIMEOUT).
+  if (WiFi.status() != WL_CONNECTED) {
+    return;
+  }
   cliente.loop();
 }
 
