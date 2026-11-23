@@ -178,6 +178,10 @@ void autodiagnostico_wifi(bool asociado, const char* ip) {
   refrescar_pantalla();
 }
 
+bool autodiagnostico_wifi_pendiente() {
+  return !wifi_reportado;
+}
+
 void autodiagnostico_enlace(bool conectado) {
   if (!conectado || enlace_reportado) {
     return;

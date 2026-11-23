@@ -80,6 +80,9 @@ void autodiagnostico_ejecutar(PuertoPantalla& pantalla, PuertoAudio& audio);
  */
 void autodiagnostico_wifi(bool asociado, const char* ip);
 
+/** Indica si el estado Wi-Fi aun no se ha reportado (evita trabajo por iteracion). */
+bool autodiagnostico_wifi_pendiente();
+
 /** Registra el estado del enlace WebSocket con el orquestador. */
 void autodiagnostico_enlace(bool conectado);
 

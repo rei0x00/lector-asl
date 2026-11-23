@@ -130,8 +130,8 @@ void app_actualizar() {
   transporte_reconectar();
 
   // El resumen del autodiagnostico se completa con la red y el enlace en
-  // cuanto estan disponibles.
-  if (transporte_red_conectada()) {
+  // cuanto estan disponibles. Solo se consulta la IP mientras falta reportar.
+  if (transporte_red_conectada() && autodiagnostico_wifi_pendiente()) {
     autodiagnostico_wifi(true, transporte_ip_red());
   }
 
