@@ -151,14 +151,22 @@ void app_actualizar() {
   // El serial es solo una entrada de desarrollo; en produccion es un no-op.
   comandos_serial_actualizar(procesar_letra);
 
-  if (!transporte_recibir(linea, sizeof(linea))) {
-    return;
+  // Se drenan todas las lineas pendientes para no acumular retraso ante una
+  // rafaga de mensajes (p. ej. ping + letra).
+  bool atendido = false;
+  while (transporte_recibir(linea, sizeof(linea))) {
+    MensajeProtocolo mensaje;
+    if (protocolo_procesar(linea, mensaje)) {
+      despachar(mensaje);
+    } else {
+      // PR-13: se descarta el mensaje invalido y se continua funcionando.
+      registrar("mensaje descartado");
+    }
+    atendido = true;
   }
-  MensajeProtocolo mensaje;
-  if (protocolo_procesar(linea, mensaje)) {
-    despachar(mensaje);
-  } else {
-    // PR-13: se descarta el mensaje invalido y se continua funcionando.
-    registrar("mensaje descartado");
+
+  // Sin trabajo pendiente se cede CPU para no girar al 100 % en vacio.
+  if (!atendido) {
+    vTaskDelay(pdMS_TO_TICKS(1));
   }
 }
