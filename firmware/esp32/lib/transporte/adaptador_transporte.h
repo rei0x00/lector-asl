@@ -46,7 +46,7 @@ bool transporte_enviar(const char* mensaje);
  */
 bool transporte_recibir(char* salida, size_t max);
 
-/** Reintenta la conexion de red y del WebSocket (RNF04). */
+/** Reintenta la asociacion Wi-Fi con retroceso exponencial (RNF04). */
 void transporte_reconectar();
 
 #endif // ADAPTADOR_TRANSPORTE_H

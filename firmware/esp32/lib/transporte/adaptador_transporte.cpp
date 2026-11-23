@@ -170,19 +170,25 @@ bool transporte_recibir(char* salida, size_t max) {
 }
 
 void transporte_reconectar() {
+  const wl_status_t estado = WiFi.status();
+  if (estado == WL_CONNECTED) {
+    espera_reconexion_ms = configuracion::RECONEXION_BASE_MS;
+    return;
+  }
+  // Mientras el driver esta asociando (WL_IDLE_STATUS) no se reinicia el
+  // intento, para no abortar una conexion en curso.
+  if (estado == WL_IDLE_STATUS) {
+    return;
+  }
+  // Solo se reintenta Wi-Fi: el WebSocket lo reconecta la biblioteca dentro de
+  // cliente.loop() cuando hay red, sin duplicar el backoff.
   const unsigned long ahora = millis();
-  if (ws_conectado || (ahora - ultimo_intento_ms) < espera_reconexion_ms) {
+  if ((ahora - ultimo_intento_ms) < espera_reconexion_ms) {
     return;
   }
   ultimo_intento_ms = ahora;
   espera_reconexion_ms = min(espera_reconexion_ms * 2, configuracion::RECONEXION_MAX_MS);
-  if (WiFi.status() != WL_CONNECTED) {
-    WiFi.disconnect();
-    WiFi.begin(configuracion::RED_SSID, configuracion::RED_CLAVE);
-    registrar("Reintentando Wi-Fi");
-    return;
-  }
-  cliente.disconnect();
-  cliente.begin(configuracion::HOST_ORQUESTADOR, configuracion::PUERTO_ORQUESTADOR, configuracion::RUTA_WS);
-  registrar("Reintentando WebSocket");
+  WiFi.disconnect();
+  WiFi.begin(configuracion::RED_SSID, configuracion::RED_CLAVE);
+  registrar("Reintentando Wi-Fi");
 }
