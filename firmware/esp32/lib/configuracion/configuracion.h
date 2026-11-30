@@ -16,7 +16,7 @@
 
 namespace configuracion {
 
-// ---------- Red / WebSocket ----------
+// ---------- Red / WebSocket (solo modo ASL_TRANSPORTE_WS) ----------
 /** Credenciales y destino inyectados por variables de entorno (build_flags). */
 #ifdef WIFI_SSID
 constexpr const char* RED_SSID = WIFI_SSID;
@@ -53,6 +53,31 @@ constexpr const char* RUTA_WS = "/ws";
 constexpr unsigned long RECONEXION_BASE_MS = 500;
 constexpr unsigned long RECONEXION_MAX_MS = 4000;
 
+// ---------- Transporte ----------
+/** 1 si el enlace es serial (conector UART), 0 si es Wi-Fi + WebSocket. */
+#if defined(ASL_TRANSPORTE_WS)
+#define ASL_TRANSPORTE_ES_SERIAL 0
+#else
+#define ASL_TRANSPORTE_ES_SERIAL 1
+#endif
+
+#if defined(ASL_TRANSPORTE_WS) && defined(ASL_TRANSPORTE_SERIAL)
+#error "Define solo uno: ASL_TRANSPORTE_SERIAL o ASL_TRANSPORTE_WS."
+#endif
+
+/** Etiqueta del enlace fisico que muestra el autodiagnostico. */
+#if ASL_TRANSPORTE_ES_SERIAL
+constexpr const char* ETIQUETA_RED = "SERIAL";
+#else
+constexpr const char* ETIQUETA_RED = "WiFi";
+#endif
+
+/** Baudios del enlace serial con el puente (conector UART del devkit). */
+constexpr uint32_t SERIAL_BAUDIOS = 115200;
+
+/** Tiempo sin mensajes JSON tras el que el enlace serial se considera caido. */
+constexpr unsigned long SERIAL_VENTANA_MS = 5000;
+
 /** Tamano maximo de una linea JSON recibida. */
 constexpr size_t MAX_LINEA = 512;
 
@@ -66,7 +91,7 @@ constexpr uint8_t OLED_TAMANO_TEXTO = 6;
 constexpr uint32_t OLED_FRECUENCIA_I2C = 100000;
 
 // ---------- I2S / MAX98357A ----------
-constexpr int PIN_I2S_BCLK = 45;
+constexpr int PIN_I2S_BCLK = 47;
 constexpr int PIN_I2S_LRC = 21;
 constexpr int PIN_I2S_DIN = 14;
 constexpr uint32_t AUDIO_FRECUENCIA = 16000;

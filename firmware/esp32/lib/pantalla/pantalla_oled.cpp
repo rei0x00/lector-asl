@@ -122,9 +122,9 @@ void PantallaOled::mostrar_autodiagnostico(const ResultadoAutodiagnostico& resul
   dibujar_linea(Y_PRIMERA_LINEA + ALTO_LINEA * 2, linea);
 
   if (resultado.wifi == EstadoComponente::OK && resultado.ip[0] != '\0') {
-    snprintf(linea, sizeof(linea), "WiFi  %s", resultado.ip);
+    snprintf(linea, sizeof(linea), "%-5s %s", configuracion::ETIQUETA_RED, resultado.ip);
   } else {
-    autodiagnostico_linea(linea, sizeof(linea), "WiFi", resultado.wifi);
+    autodiagnostico_linea(linea, sizeof(linea), configuracion::ETIQUETA_RED, resultado.wifi);
   }
   dibujar_linea(Y_PRIMERA_LINEA + ALTO_LINEA * 3, linea);
 

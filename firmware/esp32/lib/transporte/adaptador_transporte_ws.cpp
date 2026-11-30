@@ -23,6 +23,8 @@
 
 #include "configuracion.h"
 
+#if defined(ASL_TRANSPORTE_WS)
+
 namespace {
 
 /** Capacidad del buffer de recepcion: dos lineas maximas sin consumir. */
@@ -192,3 +194,5 @@ void transporte_reconectar() {
   WiFi.begin(configuracion::RED_SSID, configuracion::RED_CLAVE);
   registrar("Reintentando Wi-Fi");
 }
+
+#endif // ASL_TRANSPORTE_WS

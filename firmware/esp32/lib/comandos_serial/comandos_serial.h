@@ -6,6 +6,10 @@
  *
  * Adaptador de entrada por Serial para desarrollo. RF07 reserva el serial para
  * diagnostico y pruebas locales; por eso solo se compila en el entorno -dev.
+ *
+ * Con el transporte serial (por defecto) el UART es el enlace de datos y estos
+ * comandos se desactivan para no robar bytes del protocolo. Para usarlos,
+ * compila un entorno Wi-Fi (`esp32-s3-devkitc-1-ws-dev`).
  */
 
 #ifndef COMANDOS_SERIAL_H

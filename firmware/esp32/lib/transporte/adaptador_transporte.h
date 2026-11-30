@@ -2,11 +2,16 @@
  * Proyecto: Lector de dactilologia ASL
  * Modulo: IoT y firmware
  * Integrante: P4
- * Version: 0.1
+ * Version: 1.1
  *
- * Interfaz comun de transporte. El enlace del ESP32-S3 es Wi-Fi + WebSocket
- * sobre la red local (RF07, docs/03_arquitectura.md). El puerto serial queda
- * reservado para el monitor de diagnostico, nunca como transporte de mensajes.
+ * Interfaz comun de transporte (RF07, docs/03_arquitectura.md).
+ *
+ * Hay dos implementaciones y se elige al compilar:
+ *   - serial (por defecto): conector UART del devkit + orquestador/puente_serial.py.
+ *     No depende de Wi-Fi; pensado para redes publicas o sin red.
+ *   - Wi-Fi + WebSocket (ASL_TRANSPORTE_WS): el ESP32 se conecta a /ws.
+ *
+ * Las dos hablan el mismo contrato JSON v1.0, una linea por mensaje.
  */
 
 #ifndef ADAPTADOR_TRANSPORTE_H
@@ -14,25 +19,25 @@
 
 #include <Arduino.h>
 
-/** Inicia la red Wi-Fi y prepara el cliente WebSocket. */
+/** Inicia el enlace (UART serial o Wi-Fi + WebSocket, segun el build). */
 void transporte_iniciar();
 
 /**
- * Bombea el cliente WebSocket. Debe llamarse en cada iteracion del bucle
- * principal, ya que la biblioteca WebSockets entrega los eventos por callback.
+ * Bombea el transporte. Debe llamarse en cada iteracion del bucle principal:
+ * en serial drena el UART y en WebSocket entrega los eventos por callback.
  */
 void transporte_actualizar();
 
-/** Indica si el ESP32-S3 tiene asociacion Wi-Fi activa. */
+/** Indica si hay enlace con el orquestador (puente serial o Wi-Fi + WS). */
 bool transporte_red_conectada();
 
 /**
  * Direccion IP del enlace Wi-Fi.
- * @return Cadena con la IP o cadena vacia si todavia no hay asociacion.
+ * @return Cadena con la IP o cadena vacia si no hay Wi-Fi (modo serial).
  */
 const char* transporte_ip_red();
 
-/** Indica si el WebSocket con el orquestador esta abierto. */
+/** Indica si el enlace con el orquestador esta abierto y activo. */
 bool transporte_conectado();
 
 /** Envia una linea JSON al orquestador. */
@@ -46,7 +51,10 @@ bool transporte_enviar(const char* mensaje);
  */
 bool transporte_recibir(char* salida, size_t max);
 
-/** Reintenta la asociacion Wi-Fi con retroceso exponencial (RNF04). */
+/**
+ * Reintenta la asociacion Wi-Fi con retroceso exponencial (RNF04).
+ * En modo serial no hace nada: el puerto no se reconecta.
+ */
 void transporte_reconectar();
 
 #endif // ADAPTADOR_TRANSPORTE_H

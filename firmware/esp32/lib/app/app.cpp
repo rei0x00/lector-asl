@@ -18,6 +18,7 @@
 #include "autodiagnostico.h"
 #include "cola_audio.h"
 #include "comandos_serial.h"
+#include "configuracion.h"
 #include "protocolo.h"
 #include "puerto_audio.h"
 #include "puerto_pantalla.h"
@@ -100,7 +101,7 @@ void despachar(const MensajeProtocolo& mensaje) {
 } // namespace
 
 void app_iniciar(PuertoPantalla& pantalla, PuertoAudio& audio) {
-  Serial.begin(115200);
+  Serial.begin(configuracion::SERIAL_BAUDIOS);
   delay(200);
   Serial.println("[APP] ASL IoT - firmware 1.0");
 
@@ -148,7 +149,8 @@ void app_actualizar() {
     enviar_hello();
   }
 
-  // El serial es solo una entrada de desarrollo; en produccion es un no-op.
+  // Comandos de desarrollo por el monitor serial. En el transporte serial el
+  // UART es el enlace de datos y esta funcion no hace nada.
   comandos_serial_actualizar(procesar_letra);
 
   // Se drenan todas las lineas pendientes para no acumular retraso ante una
