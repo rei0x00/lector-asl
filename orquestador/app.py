@@ -266,5 +266,11 @@ if __name__ == "__main__":
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     # ORQUESTADOR_BIND=0.0.0.0 por defecto para que el ESP32 alcance el puerto
-    # desde la red local. Ambos valores se leen del .env.
-    uvicorn.run(crear_app(), host=os.environ.get("ORQUESTADOR_BIND", "0.0.0.0"), port=PUERTO)
+    # desde la red local. Ambos valores se leen del .env. Sin access_log: la web
+    # consulta /api/status cada segundo y llenaría la consola de la demo.
+    uvicorn.run(
+        crear_app(),
+        host=os.environ.get("ORQUESTADOR_BIND", "0.0.0.0"),
+        port=PUERTO,
+        access_log=False,
+    )
