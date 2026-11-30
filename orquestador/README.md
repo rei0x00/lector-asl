@@ -27,6 +27,25 @@ de la web (`WEB_*`, servida en `GET /config.js`).
 
 Abrir **http://localhost:8000** y pulsar «Iniciar cámara».
 
+### Demo sin Wi-Fi (recomendada en redes públicas)
+
+El ESP32 se conecta por el **conector UART** del devkit (cable USB) y un puente
+reenvía las líneas JSON al WebSocket local del orquestador.
+
+```bash
+./arrancar_demo.sh                                   # desde la raíz
+./arrancar_demo.sh --puerto /dev/cu.usbserial-0001   # puerto explícito
+```
+
+El script levanta el orquestador, espera a `/api/status`, arranca el puente y
+detiene los dos con `Ctrl+C`. También se pueden lanzar por separado:
+
+```bash
+cd orquestador
+python app.py
+python puente_serial.py --puerto /dev/cu.usbserial-0001 --verbose
+```
+
 Al arrancar, la consola dice qué librería se usa:
 - `Librería de reconocimiento: adaptador_p1 (módulo de visión de P1)`: reconoce letras.
 - `No se pudo cargar el módulo de P1 (...)`: falta `models/` o falta instalar
@@ -36,8 +55,9 @@ Al arrancar, la consola dice qué librería se usa:
 ## Pruebas
 
 ```bash
-cd orquestador && python -m unittest -v                     # 48 pruebas (8 de enlace WS, 4 de .env y 11 con el modelo real de P1)
-python -m unittest test_enlace_esp32 test_config_env -v     # solo enlace WS y configuración, sin hardware
+cd orquestador && python -m unittest -v                     # suite completa (incluye el puente serial)
+python -m unittest test_puente_serial -v                    # 12 pruebas del puente, sin hardware
+python -m unittest test_enlace_esp32 test_config_env -v     # enlace WS y configuración, sin hardware
 cd web && node --test pruebas.mjs                            # 8 pruebas
 python orquestador/enviar_puntos_prueba.py      # PR-02 sin cámara (servidor encendido)
 ```
@@ -92,9 +112,34 @@ El envío al ESP32 tiene un límite de 0.3 s para no retrasar la respuesta a la 
 el adaptador da exactamente lo mismo que llamar a P1 directo, una letra sostenida
 llega una sola vez al ESP32 y la doble letra funciona.
 
-### Enlace WebSocket con el ESP32 (P4)
+### Puente serial con el ESP32 (sin Wi-Fi)
 
-`app.py` levanta HTTP y WebSocket en el **mismo puerto 8000**:
+`puente_serial.py` mantiene abierto el puerto del ESP32 y un WebSocket local
+contra el orquestador. El contrato JSON v1.0 no cambia: cada mensaje es una
+línea terminada en `\n`.
+
+| Aspecto | Comportamiento |
+| --- | --- |
+| Puerto | `--puerto`, `PUENTE_SERIAL_PUERTO` o autodetección (CP210x/CH340). En macOS siempre `/dev/cu.*`, nunca `tty.*`. |
+| Baudios | 115200 (configurable con `--baud`). |
+| Diagnóstico | Las líneas `[APP]`, `[POST]`… se ignoran; solo se reenvían las que empiezan por `{`. |
+| Hello | Se cachea y se reenvía al reconectar el WS: si el orquestador reinicia, el ESP32 no se entera. |
+| Letras | Si el serial aún no está sano, quedan en una cola corta (8 letras, 2 s) y se entregan al recuperar el enlace. |
+| Estabilidad | El puerto se abre una vez; el enlace sigue activo mientras llegue JSON en los últimos 5 s. |
+
+Variables: `PUENTE_SERIAL_PUERTO`, `PUENTE_SERIAL_BAUD`, `PUENTE_WS_URL`,
+`PUENTE_INTERVALO_PING_S`, `PUENTE_TIMEOUT_PONG_S`, `PUENTE_COLA_LETRAS` y
+`PUENTE_VIDA_LETRA_S` (ver `.env.example`). El puente manda un `ping` cada
+segundo al ESP32; el firmware lo usa como prueba de vida y responde `pong`.
+
+Si el puerto está ocupado, cierra el monitor de PlatformIO (`pio device
+monitor`) antes de arrancar el puente.
+
+### Enlace WebSocket con el ESP32 (alternativo, P4)
+
+`app.py` levanta HTTP y WebSocket en el **mismo puerto 8000**. Esta ruta la usa
+el puente serial y, opcionalmente, el firmware Wi-Fi
+(`pio run -e esp32-s3-devkitc-1-ws`).
 
 | Ruta | Uso |
 | --- | --- |
@@ -114,9 +159,10 @@ otra IP. Ver `web/README.md`.
 latido: `ping` cada 2 s, cierre del enlace si no llega `pong` en 3 s (RNF04).
 El estado del ESP32 solo pasa a `connected` después del `hello` válido.
 
-El firmware se conecta a `ws://<ORQUESTADOR_HOST>:8000/ws` (ruta definida en
+El firmware Wi-Fi se conecta a `ws://<ORQUESTADOR_HOST>:8000/ws` (ruta definida en
 `firmware/esp32/lib/configuracion/configuracion.h`). `GET /ws` responde 200 a la
-sonda HTTP de arduinoWebSockets.
+sonda HTTP de arduinoWebSockets. El entorno por defecto usa el puente serial y
+no abre Wi-Fi.
 
 #### Simulador del ESP32 (sin placa)
 

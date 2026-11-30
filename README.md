@@ -23,10 +23,12 @@ cp .env.example .env   # editar WIFI_SSID, WIFI_PASS y ORQUESTADOR_HOST
 | `ORQUESTADOR_BIND`, `ORQUESTADOR_PUERTO` | orquestador / ESP32 | Interfaz y puerto del servidor HTTP + WebSocket. |
 | `RECONOCEDOR`, `CARPETA_VISION` | orquestador | Librería de visión y carpeta de modelos de P1. |
 | `ESP32_INTERVALO_PING_S`, `ESP32_TIMEOUT_PONG_S` | orquestador | Latido y detección de caídas del ESP32. |
+| `PUENTE_SERIAL_PUERTO`, `PUENTE_SERIAL_BAUD`, `PUENTE_WS_URL` | puente serial | Puerto USB del ESP32 y WebSocket local (demo sin Wi-Fi). |
+| `PUENTE_INTERVALO_PING_S`, `PUENTE_TIMEOUT_PONG_S`, `PUENTE_COLA_LETRAS`, `PUENTE_VIDA_LETRA_S` | puente serial | Latido al ESP32 y cola corta de letras. |
 | `WEB_API_BASE`, `WEB_INTERVALO_ESTADO_MS`, `WEB_LIMITE_ENVIO_MS` | web | URLs y tiempos; el orquestador los inyecta en `GET /config.js` y `GET /api/config`. |
 | `WEB_ORIGINES` | orquestador | Orígenes permitidos por CORS si la web se sirve en otro puerto (p. ej. `http://localhost:5500`). |
-| `WIFI_SSID`, `WIFI_PASS` | ESP32 | Credenciales Wi-Fi. |
-| `ORQUESTADOR_HOST`, `RUTA_WS` | ESP32 | IP del PC y ruta WebSocket (`/ws`). |
+| `WIFI_SSID`, `WIFI_PASS` | ESP32 (solo entorno `-ws`) | Credenciales Wi-Fi. |
+| `ORQUESTADOR_HOST`, `RUTA_WS` | ESP32 (solo entorno `-ws`) | IP del PC y ruta WebSocket (`/ws`). |
 
 La web consulta `GET /api/status` **desde que carga la página**, sin esperar a
 pulsar «Iniciar cámara», y toma sus URLs de `GET /config.js` o `GET /api/config`.
@@ -43,6 +45,20 @@ los módulos ES y los `fetch` en ese esquema. Usa siempre un servidor HTTP
 (`orquestador/.env.example`, `web/.env.example`, `firmware/esp32/.env.example`).
 Las variables de entorno del sistema tienen prioridad sobre el archivo.
 
+## Demo rápida (sin Wi-Fi)
+
+Con el ESP32-S3 conectado por el **conector UART** (cable USB):
+
+```bash
+cp .env.example .env
+cd orquestador && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && cd ..
+./arrancar_demo.sh
+```
+
+El script levanta el orquestador y el puente serial, y lo detiene todo con
+`Ctrl+C`. Abre **http://localhost:8000** para usar la cámara. Si el puerto no se
+detecta solo: `./arrancar_demo.sh --puerto /dev/cu.usbserial-0001`.
+
 ## Arquitectura
 
 ```mermaid
@@ -50,16 +66,21 @@ flowchart LR
     A[Cámara web] --> B["JavaScript + MediaPipe<br/>(21 puntos clave en el navegador)"]
     B -->|"HTTP POST /api/landmarks"| C[Orquestador Python<br/>puerto 8000]
     C --> D["Reglas geométricas +<br/>filtro de estabilidad"]
-    D -->|"WebSocket /ws: letter"| E[ESP32-S3]
+    D -->|"WebSocket /ws (localhost)"| P["Puente serial<br/>pyserial"]
+    P -->|"USB serial (UART)"| E[ESP32-S3]
     E --> F[Pantalla OLED]
     E --> G[Bocina]
 ```
+
+El enlace Wi-Fi + WebSocket sigue disponible compilando el entorno
+`esp32-s3-devkitc-1-ws`; en ese caso el ESP32 se conecta directo a `/ws`.
 
 | Componente | Tecnología | Responsabilidad |
 | --- | --- | --- |
 | Interfaz web | JavaScript + MediaPipe | Captura de video y extracción de los 21 puntos clave de la mano en el navegador, sin transmitir imágenes. |
 | Orquestador | Python | Recibe los puntos por HTTP (`POST /api/landmarks`, `GET /api/status`), aplica las reglas de reconocimiento y el filtro de estabilidad, y envía la letra validada por WebSocket (escucha exclusiva en el puerto 8000). |
-| Firmware IoT | ESP32-S3 | Cliente WebSocket con reconexión automática, muestra la letra en la OLED y reproduce el audio en la bocina. |
+| Puente serial | Python (pyserial + websockets) | Mantiene el puerto USB del ESP32 y un WebSocket local; filtra el diagnóstico y conserva el enlace sin reconexiones. |
+| Firmware IoT | ESP32-S3 | Cliente serial (UART) o WebSocket, muestra la letra en la OLED y reproduce el audio en la bocina. |
 
 ### Objetivos medibles
 

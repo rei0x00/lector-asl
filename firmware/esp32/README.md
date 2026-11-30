@@ -1,9 +1,41 @@
 # Firmware ESP32-S3
 
-Cliente WebSocket del lector de dactilologia ASL. Recibe letras del orquestador
-en `ws://<ORQUESTADOR_HOST>:8000/ws`, las muestra en una OLED SSD1306 y las
-reproduce en una bocina mediante I2S y un MAX98357A (RF07, RF08, PR-07, PR-13).
-La ruta `/ws` se define en `lib/configuracion/configuracion.h`.
+Cliente del orquestador del lector de dactilología ASL. Recibe letras, las
+muestra en una OLED SSD1306 y las reproduce en una bocina mediante I2S y un
+MAX98357A (RF07, RF08, PR-07, PR-13).
+
+El transporte por defecto es **serial por el conector UART** del devkit, con el
+puente `orquestador/puente_serial.py`; así no depende de Wi-Fi. El enlace
+Wi-Fi + WebSocket sigue disponible como entorno aparte.
+
+## Transporte serial (por defecto)
+
+```text
+ESP32-S3 ──conector UART (CP2102)──▶ puente_serial.py ──WS local──▶ orquestador
+```
+
+- Cable USB al conector **UART** de la placa, no al **OTG**.
+- 115200 baudios, 8N1, una línea JSON del contrato v1.0 por mensaje.
+- Los mensajes de diagnóstico (`[APP]`, `[POST]`, `[TRANSPORTE]`…) comparten el
+  puerto: el firmware solo procesa las líneas que empiezan por `{` y el puente
+  ignora el resto.
+- No hay reconexiones: el puerto se abre una vez. El enlace se considera activo
+  mientras llegue algún JSON en los últimos 5 s (`SERIAL_VENTANA_MS`); el puente
+  manda un `ping` cada segundo.
+- Al arrancar, el firmware espera el primer mensaje del puente y entonces envía
+  su `hello`, igual que en el enlace WebSocket.
+
+El puente se arranca desde la raíz del repositorio:
+
+```bash
+./arrancar_demo.sh
+# o, por separado:
+cd orquestador && python app.py
+python puente_serial.py --puerto /dev/cu.usbserial-0001
+```
+
+El monitor serial de PlatformIO ocupa el mismo puerto: ciérralo antes de
+arrancar el puente.
 
 ## Conexiones
 
@@ -15,7 +47,7 @@ La ruta `/ws` se define en `lib/configuracion/configuracion.h`.
 | OLED SSD1306 | GND | GND |
 | MAX98357A | VIN | 5V |
 | MAX98357A | GND | GND |
-| MAX98357A | BCLK | GPIO 45 |
+| MAX98357A | BCLK | GPIO 47 |
 | MAX98357A | LRC | GPIO 21 |
 | MAX98357A | DIN | GPIO 14 |
 
@@ -63,16 +95,21 @@ Al arrancar, el monitor serial informa del canal activo:
 ```bash
 cd firmware/esp32
 
-# Produccion: sin comandos seriales de desarrollo
+# Producción: enlace serial por el conector UART (recomendado)
 pio run -e esp32-s3-devkitc-1
 
-# Desarrollo: habilita L:X y LISTA por Serial
-pio run -e esp32-s3-devkitc-1-dev
+# Alternativo: Wi-Fi + WebSocket
+pio run -e esp32-s3-devkitc-1-ws
+
+# Wi-Fi + comandos seriales de desarrollo (L:X y LISTA)
+pio run -e esp32-s3-devkitc-1-ws-dev
 ```
 
-Las credenciales se leen del `.env` de la raíz del repositorio (o de
-`firmware/esp32/.env`) gracias a `cargar_env.py`, que se ejecuta antes de
-compilar:
+Las credenciales Wi-Fi solo se usan en los entornos `-ws`. El transporte serial
+no las lee.
+
+El `.env` de la raíz del repositorio (o de `firmware/esp32/`) lo traduce
+`cargar_env.py` antes de compilar:
 
 ```bash
 cp .env.example .env             # desde la raíz
@@ -97,14 +134,17 @@ para el formato de los WAV.
 
 ## Comandos de desarrollo
 
-Solo existen en el entorno `esp32-s3-devkitc-1-dev`:
+Solo existen en el entorno `esp32-s3-devkitc-1-ws-dev`. Con el transporte serial
+el UART es el enlace de datos y los comandos se desactivan para no robar bytes
+del protocolo.
 
 | Comando | Efecto |
 | --- | --- |
 | `L:B` | Muestra la letra B en la OLED y la encola para audio. |
 | `LISTA` | Enumera los archivos cargados en LittleFS. |
 
-En producción el Serial se usa únicamente para diagnóstico, conforme a RF07.
+En el resto de entornos el Serial se usa para diagnóstico y, en el transporte
+serial, también para el contrato con el puente.
 
 ## Autodiagnóstico al arrancar
 
@@ -117,10 +157,11 @@ serial con el prefijo `[POST]` y se muestra en la OLED.
 | OLED SSD1306 | Escaneo I2C en `0x3C` e inicialización del controlador. | `[OLED] I2C 0x3C: OK` |
 | Audio MAX98357A | Configuración de I2S y secuencia de 3 pitidos ascendentes (880 → 1100 → 1320 Hz) por los dos canales. | `[AUDIO] Autoprueba: 3 pitidos de arranque` |
 | LittleFS | Montaje y validación de las 10 cabeceras WAV del MVP. | `FS 10/10 WAV validos` |
-| Wi-Fi | Asociación a la red local. | `[POST] WiFi OK (192.168.1.50)` |
-| Enlace WebSocket | Apertura del enlace con el orquestador. | `[POST] ENLACE OK` |
+| Wi-Fi | Asociación a la red local (solo entorno `-ws`). | `[POST] WiFi OK (192.168.1.50)` |
+| Transporte | Enlace con el puente serial o WebSocket con el orquestador. | `[POST] SERIAL OK` / `[POST] WiFi OK (...)` |
+| Enlace | `hello` aceptado y enlace activo. | `[POST] ENLACE OK` |
 
-Resumen en el monitor serial:
+Resumen en el monitor serial (transporte serial):
 
 ```text
 [POST] Autodiagnostico de hardware iniciado
@@ -129,7 +170,7 @@ Resumen en el monitor serial:
 [POST] FS 10/10 WAV validos
 [POST] FS    OK
 [POST] AUTOTEST hardware 2/3 (AUDIO sin retorno)
-[POST] WiFi OK (192.168.1.50)
+[POST] SERIAL OK
 [POST] ENLACE OK
 ```
 
@@ -140,7 +181,7 @@ AUTODIAG
 OLED  OK
 AUDIO AVISO
 FS    10/10
-WiFi  192.168.1.50
+SERIAL OK
 ENLACE OK
 ```
 
@@ -164,6 +205,27 @@ audio nunca se reporta como `OK`.
 
 ### PR-07: salida física
 
+**Con el transporte serial (por defecto):**
+
+1. Carga el firmware y el sistema de archivos.
+2. Desde la raíz del repositorio arranca la demo:
+
+   ```bash
+   ./arrancar_demo.sh
+   ```
+
+3. Comprueba en la consola que aparecen `hello del ESP32` y
+   `Orquestador conectado`; en http://localhost:8000/api/status debe verse
+   `"esp32":"connected"`.
+4. Abre http://localhost:8000 y haz la seña `B` frente a la cámara.
+5. Resultado esperado:
+   - La consola del puente muestra `Letra B → ESP32`.
+   - La OLED muestra `B`.
+   - Suena `/B.wav` o, si no está cargado, un tono de respaldo.
+   - El monitor serial registra `[APP] Letra B` y `[AUDIO] Reproduciendo: B`.
+
+**Con el entorno Wi-Fi (`-ws`):** usa el servidor de pruebas aislado:
+
 1. Carga el firmware y el sistema de archivos.
 2. Arranca el servidor de pruebas desde la raíz del repositorio:
 
@@ -174,10 +236,7 @@ audio nunca se reporta como `OK`.
 
 3. En el monitor serial verifica `[APP] hello enviado`.
 4. En el servidor escribe `letter B`.
-5. Resultado esperado:
-   - La OLED muestra `B`.
-   - Suena `/B.wav` o, si no está cargado, un tono de respaldo.
-   - El monitor registra `[APP] Letra B` y `[AUDIO] Reproduciendo: B`.
+5. Resultado esperado: igual que en el caso serial (OLED, audio y monitor).
 
 ### PR-13: JSON inválido
 
