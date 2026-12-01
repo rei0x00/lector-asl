@@ -19,22 +19,51 @@
 #include <WiFi.h>
 
 #include <cstdio>
+#include <cstring>
 
 #include "configuracion.h"
 
+#if defined(ASL_TRANSPORTE_WS)
+
 namespace {
+
+/** Capacidad del buffer de recepcion: dos lineas maximas sin consumir. */
+constexpr size_t CAPACIDAD_RX = configuracion::MAX_LINEA * 2;
 
 WebSocketsClient cliente;
 bool ws_conectado = false;
 unsigned long ultimo_intento_ms = 0;
 unsigned long espera_reconexion_ms = configuracion::RECONEXION_BASE_MS;
 
-/** Buffer de lineas recibidas del callback (consumido por transporte_recibir). */
-String lineas_pendientes;
+/**
+ * Buffer lineal de lineas recibidas del callback. Se usa un arreglo fijo en
+ * lugar de String para evitar asignaciones de heap en el bucle principal.
+ */
+char buffer_rx[CAPACIDAD_RX];
+size_t rx_usados = 0;
 
 /** Registra el diagnostico por el monitor serial. */
 void registrar(const char* mensaje) {
   Serial.printf("[TRANSPORTE] %s\n", mensaje);
+}
+
+/**
+ * Agrega un mensaje completo al buffer de recepcion, con su salto de linea.
+ * Si no cabe entero se descarta: nunca se reserva memoria dinamica.
+ * @param datos  Carga recibida del WebSocket.
+ * @param largo  Cantidad de bytes de la carga.
+ */
+void rx_agregar(const uint8_t* datos, size_t largo) {
+  if (datos == nullptr) {
+    return;
+  }
+  const size_t necesarios = largo + 1;
+  if (necesarios > sizeof(buffer_rx) - rx_usados) {
+    return;
+  }
+  memcpy(buffer_rx + rx_usados, datos, largo);
+  rx_usados += largo;
+  buffer_rx[rx_usados++] = '\n';
 }
 
 /** Callback de eventos del WebSocket. */
@@ -52,10 +81,7 @@ void al_evento(WStype_t tipo, uint8_t* carga, size_t longitud) {
     ws_conectado = false;
     break;
   case WStype_TEXT:
-    if (carga != nullptr) {
-      lineas_pendientes.concat(reinterpret_cast<const char*>(carga), longitud);
-      lineas_pendientes += '\n';
-    }
+    rx_agregar(carga, longitud);
     break;
   default:
     break;
@@ -78,15 +104,22 @@ void asegurar_red() {
 
 void transporte_iniciar() {
   registrar("Iniciando transporte Wi-Fi + WebSocket");
+  rx_usados = 0;
   asegurar_red();
   cliente.begin(configuracion::HOST_ORQUESTADOR, configuracion::PUERTO_ORQUESTADOR, configuracion::RUTA_WS);
   cliente.onEvent(al_evento);
   cliente.setReconnectInterval(configuracion::RECONEXION_BASE_MS);
-  lineas_pendientes.reserve(configuracion::MAX_LINEA);
+  // Da margen a la primera asociacion Wi-Fi antes de que el reintento actue.
+  ultimo_intento_ms = millis();
 }
 
 void transporte_actualizar() {
   asegurar_red();
+  // Sin Wi-Fi no tiene sentido que la biblioteca intente conectar el socket:
+  // su connect() es bloqueante (WEBSOCKETS_TCP_TIMEOUT).
+  if (WiFi.status() != WL_CONNECTED) {
+    return;
+  }
   cliente.loop();
 }
 
@@ -100,7 +133,10 @@ const char* transporte_ip_red() {
     ip[0] = '\0';
     return ip;
   }
-  snprintf(ip, sizeof(ip), "%s", WiFi.localIP().toString().c_str());
+  // Se formatea sin String para no asignar heap en cada iteracion del bucle.
+  const IPAddress direccion = WiFi.localIP();
+  snprintf(ip, sizeof(ip), "%u.%u.%u.%u", direccion[0], direccion[1], direccion[2],
+           direccion[3]);
   return ip;
 }
 
@@ -119,33 +155,44 @@ bool transporte_recibir(char* salida, size_t max) {
   if (salida == nullptr || max == 0) {
     return false;
   }
-  const int fin = lineas_pendientes.indexOf('\n');
-  if (fin < 0) {
+  const char* fin = static_cast<const char*>(memchr(buffer_rx, '\n', rx_usados));
+  if (fin == nullptr) {
     return false;
   }
-  const String linea = lineas_pendientes.substring(0, fin);
-  lineas_pendientes.remove(0, static_cast<unsigned int>(fin) + 1);
-  if (linea.isEmpty() || linea.length() >= max) {
-    return false;
+  const size_t longitud = static_cast<size_t>(fin - buffer_rx);
+  const size_t consumidos = longitud + 1;
+  const bool valida = longitud > 0 && longitud < max;
+  if (valida) {
+    memcpy(salida, buffer_rx, longitud);
+    salida[longitud] = '\0';
   }
-  linea.toCharArray(salida, max);
-  return true;
+  memmove(buffer_rx, buffer_rx + consumidos, rx_usados - consumidos);
+  rx_usados -= consumidos;
+  return valida;
 }
 
 void transporte_reconectar() {
+  const wl_status_t estado = WiFi.status();
+  if (estado == WL_CONNECTED) {
+    espera_reconexion_ms = configuracion::RECONEXION_BASE_MS;
+    return;
+  }
+  // Mientras el driver esta asociando (WL_IDLE_STATUS) no se reinicia el
+  // intento, para no abortar una conexion en curso.
+  if (estado == WL_IDLE_STATUS) {
+    return;
+  }
+  // Solo se reintenta Wi-Fi: el WebSocket lo reconecta la biblioteca dentro de
+  // cliente.loop() cuando hay red, sin duplicar el backoff.
   const unsigned long ahora = millis();
-  if (ws_conectado || (ahora - ultimo_intento_ms) < espera_reconexion_ms) {
+  if ((ahora - ultimo_intento_ms) < espera_reconexion_ms) {
     return;
   }
   ultimo_intento_ms = ahora;
   espera_reconexion_ms = min(espera_reconexion_ms * 2, configuracion::RECONEXION_MAX_MS);
-  if (WiFi.status() != WL_CONNECTED) {
-    WiFi.disconnect();
-    WiFi.begin(configuracion::RED_SSID, configuracion::RED_CLAVE);
-    registrar("Reintentando Wi-Fi");
-    return;
-  }
-  cliente.disconnect();
-  cliente.begin(configuracion::HOST_ORQUESTADOR, configuracion::PUERTO_ORQUESTADOR, configuracion::RUTA_WS);
-  registrar("Reintentando WebSocket");
+  WiFi.disconnect();
+  WiFi.begin(configuracion::RED_SSID, configuracion::RED_CLAVE);
+  registrar("Reintentando Wi-Fi");
 }
+
+#endif // ASL_TRANSPORTE_WS

@@ -25,7 +25,7 @@
 
 namespace {
 
-#if ASL_MODO_DESARROLLO
+#if ASL_MODO_DESARROLLO && !ASL_TRANSPORTE_ES_SERIAL
 
 char linea[configuracion::SERIAL_MAX_LINEA];
 size_t longitud = 0;
@@ -113,12 +113,12 @@ void procesar_linea(char* texto, ManejadorLetra al_recibir_letra) {
   Serial.println("[ERROR] Comando invalido. Usa L:A ... L:Z (o LISTA)");
 }
 
-#endif // ASL_MODO_DESARROLLO
+#endif // ASL_MODO_DESARROLLO && !ASL_TRANSPORTE_ES_SERIAL
 
 } // namespace
 
 void comandos_serial_iniciar() {
-#if ASL_MODO_DESARROLLO
+#if ASL_MODO_DESARROLLO && !ASL_TRANSPORTE_ES_SERIAL
   longitud = 0;
   ultimo_caracter_ms = 0;
   Serial.println("[SERIAL] Comandos de desarrollo habilitados (L:X, LISTA)");
@@ -126,7 +126,7 @@ void comandos_serial_iniciar() {
 }
 
 void comandos_serial_actualizar(ManejadorLetra al_recibir_letra) {
-#if ASL_MODO_DESARROLLO
+#if ASL_MODO_DESARROLLO && !ASL_TRANSPORTE_ES_SERIAL
   const unsigned long ahora = millis();
 
   while (Serial.available() > 0) {

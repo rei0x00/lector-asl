@@ -18,6 +18,7 @@
 #include "autodiagnostico.h"
 #include "cola_audio.h"
 #include "comandos_serial.h"
+#include "configuracion.h"
 #include "protocolo.h"
 #include "puerto_audio.h"
 #include "puerto_pantalla.h"
@@ -100,7 +101,7 @@ void despachar(const MensajeProtocolo& mensaje) {
 } // namespace
 
 void app_iniciar(PuertoPantalla& pantalla, PuertoAudio& audio) {
-  Serial.begin(115200);
+  Serial.begin(configuracion::SERIAL_BAUDIOS);
   delay(200);
   Serial.println("[APP] ASL IoT - firmware 1.0");
 
@@ -130,8 +131,8 @@ void app_actualizar() {
   transporte_reconectar();
 
   // El resumen del autodiagnostico se completa con la red y el enlace en
-  // cuanto estan disponibles.
-  if (transporte_red_conectada()) {
+  // cuanto estan disponibles. Solo se consulta la IP mientras falta reportar.
+  if (transporte_red_conectada() && autodiagnostico_wifi_pendiente()) {
     autodiagnostico_wifi(true, transporte_ip_red());
   }
 
@@ -148,17 +149,26 @@ void app_actualizar() {
     enviar_hello();
   }
 
-  // El serial es solo una entrada de desarrollo; en produccion es un no-op.
+  // Comandos de desarrollo por el monitor serial. En el transporte serial el
+  // UART es el enlace de datos y esta funcion no hace nada.
   comandos_serial_actualizar(procesar_letra);
 
-  if (!transporte_recibir(linea, sizeof(linea))) {
-    return;
+  // Se drenan todas las lineas pendientes para no acumular retraso ante una
+  // rafaga de mensajes (p. ej. ping + letra).
+  bool atendido = false;
+  while (transporte_recibir(linea, sizeof(linea))) {
+    MensajeProtocolo mensaje;
+    if (protocolo_procesar(linea, mensaje)) {
+      despachar(mensaje);
+    } else {
+      // PR-13: se descarta el mensaje invalido y se continua funcionando.
+      registrar("mensaje descartado");
+    }
+    atendido = true;
   }
-  MensajeProtocolo mensaje;
-  if (protocolo_procesar(linea, mensaje)) {
-    despachar(mensaje);
-  } else {
-    // PR-13: se descarta el mensaje invalido y se continua funcionando.
-    registrar("mensaje descartado");
+
+  // Sin trabajo pendiente se cede CPU para no girar al 100 % en vacio.
+  if (!atendido) {
+    vTaskDelay(pdMS_TO_TICKS(1));
   }
 }

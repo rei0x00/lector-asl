@@ -13,6 +13,7 @@
 
 #include <cstdio>
 
+#include "configuracion.h"
 #include "puerto_audio.h"
 #include "puerto_pantalla.h"
 
@@ -169,13 +170,17 @@ void autodiagnostico_wifi(bool asociado, const char* ip) {
 
   char detalle[48];
   if (resultado.ip[0] != '\0') {
-    snprintf(detalle, sizeof(detalle), "WiFi OK (%s)", resultado.ip);
+    snprintf(detalle, sizeof(detalle), "%s OK (%s)", configuracion::ETIQUETA_RED, resultado.ip);
   } else {
-    snprintf(detalle, sizeof(detalle), "WiFi OK");
+    snprintf(detalle, sizeof(detalle), "%s OK", configuracion::ETIQUETA_RED);
   }
   registrar(detalle);
 
   refrescar_pantalla();
+}
+
+bool autodiagnostico_wifi_pendiente() {
+  return !wifi_reportado;
 }
 
 void autodiagnostico_enlace(bool conectado) {
