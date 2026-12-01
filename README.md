@@ -113,7 +113,7 @@ Reconocedor de letras ASL a partir de los 21 puntos de mano de MediaPipe.
 - Limitación conocida: la K varía según la persona (distancia pulgar–dedo medio).
 
 **Uso**
-- API: `from reconocedor_asl import predecir`, luego `predecir(puntos)` con los 21 puntos crudos. El parámetro `mano` es opcional.
+- API: `from reconocedor_asl import ReconocedorASL`, luego `ReconocedorASL().predecir(puntos)` con los 21 puntos crudos. El parámetro `mano` es opcional.
 - Prueba en vivo: `python 3_prueba_envivo.py`
 - Evaluación y CSV: `python 4_evaluar.py`
 - Reevaluación sin cámara: `python 5_revaluar.py resultados/ARCHIVO.csv`
