@@ -1,0 +1,9 @@
+# Python 3.10 o superior (probado con 3.11, 3.13 y 3.14)
+starlette>=0.37
+uvicorn>=0.29
+websockets>=13  # para que uvicorn atienda la ruta WebSocket de P4
+python-dotenv>=1.0  # lee .env de la raíz del repositorio
+pyserial>=3.5  # puente serial ESP32 ↔ WebSocket (sin Wi-Fi)
+# Para el módulo de visión de P1 (models/ en la raíz). Compatibles con las versiones que fijó P1.
+numpy>=2.0
+onnxruntime>=1.20

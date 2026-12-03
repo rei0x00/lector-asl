@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lector ASL · web v0.5</title>
+    <link rel="stylesheet" href="estilos.css" />
+  </head>
+  <body>
+    <header class="encabezado">
+      <h1>Lector de dactilología ASL</h1>
+      <span class="version">web v0.5 · Sprint 1</span>
+    </header>
+
+    <main class="contenido">
+      <section class="camara">
+        <div class="lienzo" id="lienzo">
+          <video id="video" playsinline muted></video>
+          <canvas id="capa"></canvas>
+          <div class="sin-video" id="sinVideo">La cámara está apagada</div>
+        </div>
+        <div class="controles">
+          <button id="btnIniciar" type="button">Iniciar cámara</button>
+          <label class="opcion">
+            <input type="checkbox" id="chkEspejo" checked />
+            Vista en espejo
+          </label>
+        </div>
+        <p id="mensaje" class="mensaje" role="status"></p>
+
+        <fieldset class="grabacion">
+          <legend>Grabar puntos (para medir precisión)</legend>
+          <label>
+            Letra esperada
+            <input type="text" id="txtEtiqueta" maxlength="1" placeholder="B" />
+          </label>
+          <button id="btnGrabar" type="button" disabled>Grabar</button>
+          <span id="grabados" class="tenue">0 fotogramas</span>
+        </fieldset>
+      </section>
+
+      <aside class="panel">
+        <div class="letra-caja">
+          <span class="etiqueta">Letra detectada</span>
+          <div class="letra" id="letra">–</div>
+        </div>
+        <dl class="datos">
+          <dt>Confianza</dt>
+          <dd id="confianza">–</dd>
+          <dt>Estable</dt>
+          <dd id="estable">–</dd>
+          <dt>Mano enviada</dt>
+          <dd id="mano">–</dd>
+          <dt>Etiqueta de MediaPipe</dt>
+          <dd id="manoMediaPipe">–</dd>
+          <dt>Última letra estable</dt>
+          <dd id="ultimaLetra">–</dd>
+          <dt>Hardware (ESP32)</dt>
+          <dd><span id="esp32" class="insignia">desconocido</span></dd>
+          <dt>Orquestador</dt>
+          <dd><span id="orquestador" class="insignia">desconocido</span></dd>
+        </dl>
+        <h2 class="subtitulo">Rendimiento</h2>
+        <dl class="datos">
+          <dt>FPS de detección</dt>
+          <dd id="fps">–</dd>
+          <dt>Envíos por segundo</dt>
+          <dd id="envios">–</dd>
+          <dt>Ida y vuelta (HTTP)</dt>
+          <dd id="rtt">–</dd>
+          <dt>Fotogramas sin enviar</dt>
+          <dd id="descartados">0</dd>
+        </dl>
+      </aside>
+    </main>
+
+    <script src="/config.js"></script>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
